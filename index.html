@@ -11,7 +11,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-seri
 h1{font-size:17px;margin:0}
 .tag{color:#ffc857;font-size:12px;margin:2px 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
-.row{display:flex;justify-content:space-between;padding:3px 0;gap:8px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:3px 0;gap:8px}
 .mu{color:var(--mu);font-size:12px}
 .big{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -19,6 +19,7 @@ label{font-size:11px;color:var(--mu);display:block}
 input,select{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px;font-size:14px}
 button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:14px;color:#fff;background:#333947}
 #go{background:var(--ok)}
+#csv{flex:0 0 auto;padding:5px 9px;font-size:11px}
 .pos{color:var(--up)}.neg{color:var(--dn)}
 #log{max-height:200px;overflow:auto;font-size:12px;font-variant-numeric:tabular-nums}
 </style>
@@ -96,6 +97,7 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
     <div><label>Loss limit (USD)</label><input id="lim" type="number" value="50"></div>
     <div><label>Start balance</label><input id="start" type="number" value="13500"></div>
     <div><label>Direction</label><select id="dir"><option value="mom">Momentum</option><option value="buy">Buy only</option><option value="sell">Sell only</option></select></div>
+    <div><label>Momentum k</label><input id="mk" type="number" step="0.1" value="1.5"></div>
     <div><label>Lock arm ($)</label><input id="la" type="number" step="0.05" value="0.60"></div>
     <div><label>Lock min ($)</label><input id="lm" type="number" step="0.05" value="0.05"></div>
     <div><label>Trail start ($)</label><input id="ts" type="number" step="0.05" value="0.90"></div>
@@ -106,19 +108,23 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
 </div>
 
 <div class="row"><button id="go">Start</button><button id="reset">Reset</button></div>
-<div class="card" style="margin-top:10px"><div class="mu">Closed trades</div><div id="log"></div></div>
+<div class="card" style="margin-top:10px">
+  <div class="row"><span class="mu">Closed trades</span><button id="csv">Export CSV</button></div>
+  <div id="log"></div>
+</div>
 
 <script>
 const $=id=>document.getElementById(id);
 const num=id=>Math.max(0,parseFloat($(id).value)||0);
-let S,cfg,ws=null,watch=null,running=false,lastTick=0;
+let S,cfg,ws=null,watch=null,running=false,lastTick=0,lossDir=null,lossUntil=0;
+const LB=5, LOSS_LOCK_MS=10000;
 
 function fresh(){
   const start=num('start');
   return {start,bal:start,open:[],hist:[],mids:[],wins:0,losses:0,peak:start,dd:0,spread:0,lastOpen:0,bid:0,ask:0,sym:$('sym').value};
 }
 function readCfg(){
-  return {lot:num('lot'),spread:num('spread'),tp:num('tp'),sl:num('sl'),max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,
+  return {lot:num('lot'),spread:num('spread'),tp:num('tp'),sl:num('sl'),max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,mk:Math.max(0.1,num('mk')),
           la:num('la'),lm:num('lm'),ts:num('ts'),tg:num('tg'),th:num('th'),hg:num('hg')};
 }
 const pnl=p=>(p.side==='buy'?S.bid-p.entry:p.entry-S.ask)*cfg.lot;
@@ -130,18 +136,29 @@ const lockFloor=(peak,c)=>{
   if(c.th>0&&peak>=c.th)v=Math.max(v,peak-c.hg);
   return v;
 };
+/* entry only when the move is large against recent tick noise */
+function momentumSide(px,c){
+  if(px.length<LB+3)return null;
+  let s=0;for(let i=1;i<px.length;i++)s+=Math.abs(px[i]-px[i-1]);
+  const avg=s/(px.length-1);
+  const move=px[px.length-1]-px[px.length-1-LB];
+  if(!(avg>0)||Math.abs(move)<c.mk*avg*Math.sqrt(LB))return null;
+  return move>0?'buy':'sell';
+}
 
 function close(p,why){
   const v=pnl(p);
-  S.bal+=v; v>0?S.wins++:S.losses++;
-  S.hist.unshift({side:p.side,entry:p.entry,exit:p.side==='buy'?S.bid:S.ask,v,why});
+  S.bal+=v;
+  if(v>0){S.wins++;lossDir=null}
+  else {S.losses++;lossDir=p.side;lossUntil=Date.now()+LOSS_LOCK_MS}
+  S.hist.unshift({side:p.side,entry:p.entry,exit:p.side==='buy'?S.bid:S.ask,v,why,t:Date.now()});
   S.open.splice(S.open.indexOf(p),1);
 }
 
 function onPrice(mid,now){
   lastTick=now;
   S.bid=mid-cfg.spread/2; S.ask=mid+cfg.spread/2;
-  S.mids.push(mid); if(S.mids.length>20)S.mids.shift();
+  S.mids.push(mid); if(S.mids.length>40)S.mids.shift();
   for(const p of [...S.open]){
     const move=p.side==='buy'?S.bid-p.entry:p.entry-S.ask;
     const v=pnl(p);
@@ -156,12 +173,16 @@ function onPrice(mid,now){
   if(cfg.lim>0&&S.start-eq>=cfg.lim){
     [...S.open].forEach(p=>close(p,'LIMIT'));
     stop('Loss limit hit. Stopped.');
-  } else if(S.open.length<cfg.max&&S.mids.length>=20&&now-S.lastOpen>=1000){
-    const side=cfg.dir==='mom'?(mid>=S.mids[0]?'buy':'sell'):cfg.dir;
-    if(S.open.some(p=>p.side===side))return;
-    S.open.push({side,entry:side==='buy'?S.ask:S.bid,peak:0});
-    S.spread+=cfg.spread*cfg.lot; S.lastOpen=now;
+    return;
   }
+  if(S.open.length>=cfg.max||now-S.lastOpen<1000)return;
+  const bias=momentumSide(S.mids,cfg);
+  if(!bias)return;
+  const side=cfg.dir==='mom'?bias:cfg.dir;
+  if(S.open.some(p=>p.side===side))return;
+  if(lossDir===side&&Date.now()<lossUntil)return;
+  S.open.push({side,entry:side==='buy'?S.ask:S.bid,peak:0});
+  S.spread+=cfg.spread*cfg.lot; S.lastOpen=now;
 }
 
 const f=v=>v.toFixed(2);
@@ -176,7 +197,7 @@ function render(){
   $('net').textContent=f(net); col($('net'),net);
   $('dd').textContent=f(S.dd); $('sp').textContent=f(S.spread);
   const c=readCfg();
-  $('be').textContent=c.sl>0?'Win rate needed to break even: about '+(100*c.sl/(c.sl+c.tp)).toFixed(1)+'%':'No stop loss: the win rate will look high while losing trades stay open. Watch equity, not balance.';
+  $('be').textContent=c.sl>0?'Win rate needed to break even: about '+(100*c.sl/(c.sl+c.tp)).toFixed(1)+'%  |  entries need a '+c.mk.toFixed(1)+'x noise move':'No stop loss: the win rate will look high while losing trades stay open. Watch equity, not balance.';
   $('open').innerHTML=S.open.map(p=>{const v=pnl(p);return `<div class="row"><span>${p.side.toUpperCase()} ${cfg.lot} <span class="mu">${f(p.entry)} → ${f(p.side==='buy'?S.bid:S.ask)}</span></span><b class="${v>0?'pos':'neg'}">${f(v)}</b></div>`}).join('')||'<div class="mu">None</div>';
   $('log').innerHTML=S.hist.slice(0,100).map(t=>`<div class="row"><span>${t.side.toUpperCase()} ${f(t.entry)} → ${f(t.exit)} <span class="mu">${t.why}</span></span><b class="${t.v>0?'pos':'neg'}">${f(t.v)}</b></div>`).join('');
 }
@@ -213,7 +234,8 @@ function setLocked(v){document.querySelectorAll('input,select').forEach(e=>e.dis
 function start(){
   cfg=readCfg();
   if(!cfg.lot||!cfg.tp||!cfg.max){$('status').textContent='Lot, take profit and max positions must be above 0';return}
-  running=true; setLocked(true); $('go').textContent='Stop'; S.mids=[]; S.bid=0; S.ask=0; S.sym=$('sym').value; lastTick=Date.now();
+  if(cfg.tp<5*cfg.spread){$('status').textContent='Take profit must be at least 5x the spread ('+(5*cfg.spread).toFixed(1)+' price units) or costs eat every trade';return}
+  running=true; setLocked(true); $('go').textContent='Stop'; S.mids=[]; S.bid=0; S.ask=0; S.sym=$('sym').value; lastTick=Date.now(); lossDir=null; lossUntil=0;
   $('status').textContent='Connecting to Deriv';
   connectPaper($('sym').value);
   watch=setInterval(()=>{if(Date.now()-lastTick>8000)$('status').textContent='No Deriv ticks arriving for '+S.sym+'. Check symbol or connection.'},2000);
@@ -223,7 +245,7 @@ function stop(msg){
   if(ws){const s=ws;ws=null;s.onmessage=null;s.onclose=null;s.close()}
   setLocked(false); $('go').textContent='Start'; $('status').textContent=msg||'Stopped';
 }
-function reset(){stop();S=fresh();cfg=readCfg();render()}
+function reset(){stop();S=fresh();cfg=readCfg();lossDir=null;lossUntil=0;render()}
 
 window.addEventListener('error',e=>{$('status').textContent='Error: '+e.message+(e.lineno?' (line '+e.lineno+')':'')});
 
@@ -267,8 +289,8 @@ async function dStart(){
     const url=(await rest('/accounts/'+encodeURIComponent(acc.account_id)+'/otp','POST')).data.url;
     if(!url.includes('/ws/'+mode))throw new Error('Deriv returned the wrong account type');
     const sock=new WebSocket(url);
-    D={ws:sock,mode,cfg,id:acc.account_id,cur:acc.currency,bal:+acc.balance,req:0,wait:{},open:new Map(),hist:[],ticks:[],
-       run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,comm:0,wins:0,losses:0,last:0,fails:0,ping:null};
+    D={ws:sock,mode,cfg,id:acc.account_id,cur:acc.currency,bal:+acc.balance,req:0,wait:{},open:new Map(),hist:[],px:[],
+       run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,comm:0,wins:0,losses:0,last:0,fails:0,ping:null,lossDir:null,lossUntil:0};
     await new Promise((res,rej)=>{sock.onopen=res;sock.onerror=()=>rej(new Error('WebSocket failed'))});
     sock.onmessage=e=>dMsg(sock,JSON.parse(e.data));
     sock.onclose=()=>{
@@ -290,7 +312,7 @@ async function dStart(){
 }
 function dCfg(){
   return {sym:$('sym').value.trim(),stake:num('stake'),mult:num('mult'),tp:num('dtp'),sl:num('dsl'),
-          max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,
+          max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,mk:Math.max(0.1,num('mk')),
           la:num('la'),lm:num('lm'),ts:num('ts'),tg:num('tg'),th:num('th'),hg:num('hg')};
 }
 function dDrop(){
@@ -314,7 +336,10 @@ function dUpdate(c){
   const p=D.open.get(c.contract_id); if(!p)return;
   p.profit=+c.profit||0; p.peak=Math.max(p.peak||0,p.profit); p.spot=c.current_spot; p.entry=c.entry_spot??p.entry;
   if(c.is_sold){
-    D.open.delete(c.contract_id); D.pnl+=p.profit; p.profit>0?D.wins++:D.losses++;
+    D.open.delete(c.contract_id); D.pnl+=p.profit;
+    if(p.profit>0){D.wins++;D.lossDir=null}
+    else {D.losses++;D.lossDir=p.side;D.lossUntil=Date.now()+4*LOSS_LOCK_MS}
+    p.exit=p.spot; p.t=Date.now();
     D.hist.unshift(p);
   }
   dRisk();
@@ -347,10 +372,13 @@ function dCloseAll(){
   }
 }
 function dTick(q){
-  D.ticks.push(q); if(D.ticks.length>5)D.ticks.shift();
-  if(!D.run||D.busy||D.ticks.length<5||D.open.size>=D.cfg.max||Date.now()-D.last<5000)return;
-  const side=D.cfg.dir==='mom'?(q>=D.ticks[0]?'buy':'sell'):D.cfg.dir;
+  D.px.push(q); if(D.px.length>40)D.px.shift();
+  if(!D.run||D.busy||D.px.length<LB+3||D.open.size>=D.cfg.max||Date.now()-D.last<5000)return;
+  const bias=momentumSide(D.px,D.cfg);
+  if(!bias)return;
+  const side=D.cfg.dir==='mom'?bias:D.cfg.dir;
   for(const p of D.open.values())if(p.side===side)return;
+  if(D.lossDir===side&&Date.now()<D.lossUntil)return;
   dEnter(q,side);
 }
 async function dEnter(q,side){
@@ -363,11 +391,12 @@ async function dEnter(q,side){
       $('cost').textContent='Commission '+comm.toFixed(2)+' per trade. Price must move about '+((c.tp+comm)/size*spot).toFixed(0)+
         ' for TP and '+(Math.max(0,c.sl-comm)/size*spot).toFixed(0)+' against you for SL.';
       if(comm>=c.sl){d.run=false;halt();say('Stop loss is not above the commission. Raise it.');return}
+      if(c.tp<2*comm){d.run=false;halt();say('Take profit is under 2x the commission ('+comm.toFixed(2)+'). Raise it.');return}
     }
     if(D!==d||!d.run)return;
     const b=(await ask({buy:pr.id,price:+pr.ask_price})).buy;
     d.fails=0; d.comm+=Number.isFinite(comm)?comm:0;
-    d.open.set(b.contract_id,{side,profit:0,entry:spot,spot,peak:0,closing:false});
+    d.open.set(b.contract_id,{side,profit:0,entry:spot,spot,peak:0,closing:false,t:Date.now()});
     await ask({proposal_open_contract:1,contract_id:b.contract_id,subscribe:1});
   }catch(err){
     if(D!==d)return;
@@ -380,11 +409,11 @@ function dRender(){
   const fl=dFloat(),n=D.wins+D.losses,net=D.pnl;
   $('float').textContent=f(fl)+' '+D.cur; col($('float'),fl);
   $('bal').textContent=f(D.bal); $('eq').textContent=f(D.pnl+fl);
-  $('quote').textContent=D.ticks.length?D.cfg.sym+' '+D.ticks[D.ticks.length-1]:'--';
+  $('quote').textContent=D.px.length?D.cfg.sym+' '+D.px[D.px.length-1]:'--';
   $('n').textContent=n; $('wl').textContent=D.wins+' / '+D.losses;
   $('wr').textContent=n?(100*D.wins/n).toFixed(1)+'%':'--';
   $('net').textContent=f(net); col($('net'),net); $('dd').textContent=f(D.dd); $('sp').textContent=f(D.comm);
-  $('be').textContent='Win rate needed to break even: about '+(100*D.cfg.sl/(D.cfg.sl+D.cfg.tp)).toFixed(1)+'%';
+  $('be').textContent='Win rate needed to break even: about '+(100*D.cfg.sl/(D.cfg.sl+D.cfg.tp)).toFixed(1)+'%  |  entries need a '+D.cfg.mk.toFixed(1)+'x noise move';
   const line=(p,extra)=>`<div class="row"><span>${p.side.toUpperCase()} <span class="mu">${p.entry} ${extra}</span></span><b class="${p.profit>0?'pos':'neg'}">${f(p.profit)}</b></div>`;
   $('open').innerHTML=[...D.open.values()].map(p=>line(p,'→ '+p.spot)).join('')||'<div class="mu">None</div>';
   $('log').innerHTML=D.hist.slice(0,100).map(p=>line(p,'')).join('');
@@ -414,6 +443,17 @@ $('reset').onclick=()=>{
   if(!isD())return reset();
   if(D&&D.open.size)return say('Close open trades before reset');
   modeChange();
+};
+$('csv').onclick=()=>{
+  const rows=(isD()&&D?D.hist:S.hist)||[];
+  if(!rows.length)return say('No closed trades yet');
+  const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const csv='time,side,entry,exit,pnl,reason\n'+rows.map(p=>[
+    new Date(p.t||Date.now()).toISOString(),p.side,p.entry,p.exit||p.spot||'',(p.profit!=null?p.profit:p.v),p.why||''
+  ].map(esc).join(',')).join('\n');
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='deriv-scalper-trades.csv';a.click();URL.revokeObjectURL(a.href);
 };
 $('closeAll').onclick=()=>{if(D){D.run=false;halt();dCloseAll()}};
 $('mode').onchange=modeChange;
