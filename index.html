@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BTC Scalper</title>
+<title>Deriv Tick Scalper</title>
 <style>
 :root{--bg:#0e1014;--card:#171a21;--line:#272b35;--tx:#e8eaf0;--mu:#8b92a3;--up:#4c8dff;--dn:#ff5d6c;--ok:#2fc48d}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;padding:12px;max-width:560px;margin:auto}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;padding:12px;max-width:600px;margin:auto}
 h1{font-size:17px;margin:0}
 .tag{color:#ffc857;font-size:12px;margin:2px 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
@@ -24,21 +24,21 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
 </style>
 </head>
 <body>
-<h1>BTC Scalper</h1>
+<h1>Deriv Tick Scalper</h1>
 <div class="tag" id="tag"></div>
+
 <div class="card">
   <label>Mode</label><select id="mode"><option value="paper">Paper (no orders)</option><option value="demo">Deriv DEMO account</option><option value="real">Deriv LIVE account (real money)</option></select>
   <div id="dbox" style="display:none;margin-top:8px">
     <div class="grid">
       <div><label>App ID (from developers.deriv.com – PAT app)</label><input id="app" autocomplete="off" placeholder="new App ID"></div>
       <div style="grid-column:span 2"><label>API token (PAT, trade scope)</label><input id="pat" type="password" autocomplete="off" placeholder="paste token"></div>
-      <div><label>Symbol</label><input id="sym" value="cryBTCUSD"></div>
       <div><label>Stake (USD)</label><input id="stake" type="number" value="5"></div>
       <div><label>Multiplier</label><input id="mult" type="number" value="100"></div>
       <div><label>Take profit (USD)</label><input id="dtp" type="number" step="0.1" value="0.5"></div>
       <div><label>Stop loss (USD)</label><input id="dsl" type="number" step="0.1" value="1.5"></div>
     </div>
-    <div class="mu" id="cost" style="margin-top:6px">Max positions, loss limit and direction come from the settings below. Commission appears here after the first quote.</div>
+    <div class="mu" id="cost" style="margin-top:6px">Symbol, max positions, loss limit, lookback, cooldown, filter, breakeven and loss-streak come from the settings below. Commission appears here after the first quote.</div>
     <div class="row"><button id="closeAll">Close all Deriv trades</button></div>
   </div>
 </div>
@@ -66,17 +66,24 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
 
 <div class="card">
   <div class="grid">
-    <div><label>Price source</label><select id="src"><option value="live">Live Binance BTCUSDT</option><option value="test">Random test prices</option></select></div>
-    <div><label>Lot</label><input id="lot" type="number" step="0.01" value="0.40"></div>
-    <div><label>Spread ($ price)</label><input id="spread" type="number" step="0.1" value="1.5"></div>
-    <div><label>Take profit ($ price)</label><input id="tp" type="number" value="8"></div>
-    <div><label>Stop loss (0 = none)</label><input id="sl" type="number" value="24"></div>
+    <div><label>Symbol (type or pick)</label><input id="sym" list="symlist" value="cryBTCUSD" autocomplete="off" spellcheck="false"></div>
+    <div><label>Price source (paper)</label><select id="src"><option value="live">Deriv public feed (ticks)</option><option value="test">Random test prices</option></select></div>
+    <div><label>Lot (paper)</label><input id="lot" type="number" step="0.01" value="0.40"></div>
+    <div><label>Spread ($ price, fallback only)</label><input id="spread" type="number" step="0.1" value="1.5"></div>
+    <div><label>Take profit ($ price, paper)</label><input id="tp" type="number" value="8"></div>
+    <div><label>Stop loss (0 = none, paper)</label><input id="sl" type="number" value="24"></div>
     <div><label>Max positions</label><input id="max" type="number" value="2"></div>
     <div><label>Loss limit (USD)</label><input id="lim" type="number" value="50"></div>
-    <div><label>Start balance</label><input id="start" type="number" value="13500"></div>
+    <div><label>Start balance (paper)</label><input id="start" type="number" value="13500"></div>
     <div><label>Direction</label><select id="dir"><option value="mom">Momentum</option><option value="buy">Buy only</option><option value="sell">Sell only</option></select></div>
+    <div><label>Lookback (ticks)</label><input id="look" type="number" value="5"></div>
+    <div><label>Cooldown (seconds)</label><input id="cd" type="number" step="0.5" value="5"></div>
+    <div><label>Min move (× tick σ, 0 = off)</label><input id="k" type="number" step="0.1" value="0"></div>
+    <div><label>Breakeven arm (USD, 0 = off)</label><input id="beArm" type="number" step="0.1" value="0"></div>
+    <div><label>Stop after N losses (0 = off)</label><input id="cl" type="number" value="0"></div>
   </div>
 </div>
+<datalist id="symlist"></datalist>
 
 <div class="row"><button id="go">Start</button><button id="reset">Reset</button></div>
 <div class="card" style="margin-top:10px"><div class="mu">Closed trades</div><div id="log"></div></div>
@@ -84,43 +91,80 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
 <script>
 const $=id=>document.getElementById(id);
 const num=id=>Math.max(0,parseFloat($(id).value)||0);
-let S,cfg,ws=null,timer=null,watch=null,running=false,lastTick=0,testPx=85000;
+const PUB='wss://api.derivws.com/trading/v1/options/ws/public';
+/* Symbol list verified against Deriv's live active_symbols on the public feed. */
+const SYMS=[
+ ['R_10','Volatility 10 Index'],['R_25','Volatility 25 Index'],['R_50','Volatility 50 Index'],['R_75','Volatility 75 Index'],['R_100','Volatility 100 Index'],
+ ['1HZ10V','Volatility 10 (1s) Index'],['1HZ15V','Volatility 15 (1s) Index'],['1HZ25V','Volatility 25 (1s) Index'],['1HZ30V','Volatility 30 (1s) Index'],['1HZ50V','Volatility 50 (1s) Index'],['1HZ75V','Volatility 75 (1s) Index'],['1HZ90V','Volatility 90 (1s) Index'],['1HZ100V','Volatility 100 (1s) Index'],
+ ['JD10','Jump 10 Index'],['JD25','Jump 25 Index'],['JD50','Jump 50 Index'],['JD75','Jump 75 Index'],['JD100','Jump 100 Index'],
+ ['stpRNG','Step Index 100'],['stpRNG2','Step Index 200'],['stpRNG3','Step Index 300'],['stpRNG4','Step Index 400'],['stpRNG5','Step Index 500'],
+ ['RB100','Range Break 100 Index'],['RB200','Range Break 200 Index'],
+ ['CRASH50','Crash 50 Index'],['CRASH99','Crash 99 Index'],['CRASH100','Crash 100 Index'],['CRASH150N','Crash 150 Index'],['CRASH200','Crash 200 Index'],['CRASH300N','Crash 300 Index'],['CRASH500','Crash 500 Index'],['CRASH600','Crash 600 Index'],['CRASH900','Crash 900 Index'],['CRASH1000','Crash 1000 Index'],
+ ['BOOM50','Boom 50 Index'],['BOOM99','Boom 99 Index'],['BOOM100','Boom 100 Index'],['BOOM150N','Boom 150 Index'],['BOOM200','Boom 200 Index'],['BOOM300N','Boom 300 Index'],['BOOM500','Boom 500 Index'],['BOOM600','Boom 600 Index'],['BOOM900','Boom 900 Index'],['BOOM1000','Boom 1000 Index'],
+ ['RDBULL','Bull Market Index'],['RDBEAR','Bear Market Index'],
+ ['WLDAUD','AUD Basket'],['WLDEUR','EUR Basket'],['WLDGBP','GBP Basket'],['WLDUSD','USD Basket'],['WLDXAU','Gold Basket'],
+ ['cryBTCUSD','BTC/USD'],['cryETHUSD','ETH/USD']
+];
+$('symlist').innerHTML=SYMS.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('');
+
+let S,cfg,ws=null,timer=null,watch=null,recon=null,running=false,lastTick=0,testPx=85000;
 
 function fresh(){
   const start=num('start');
-  return {start,bal:start,open:[],hist:[],mids:[],wins:0,losses:0,peak:start,dd:0,spread:0,lastOpen:0,bid:0,ask:0};
+  return {start,bal:start,open:[],hist:[],mids:[],wins:0,losses:0,closs:0,peak:start,dd:0,spread:0,lastOpen:0,bid:0,ask:0};
 }
 function readCfg(){
-  return {lot:num('lot'),spread:num('spread'),tp:num('tp'),sl:num('sl'),max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value};
+  return {sym:$('sym').value.trim(),lot:num('lot'),spread:num('spread'),tp:num('tp'),sl:num('sl'),max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,
+          look:Math.max(2,Math.floor(num('look'))||5),cd:num('cd'),k:num('k'),be:num('beArm'),cl:Math.floor(num('cl'))};
 }
 const pnl=p=>(p.side==='buy'?S.bid-p.entry:p.entry-S.ask)*cfg.lot;
 const floating=()=>S.open.reduce((a,p)=>a+pnl(p),0);
 
+function sigOf(t,c){
+  const first=t[0],last=t[t.length-1],d=last-first;
+  let sd=0; for(let i=1;i<t.length;i++){const x=t[i]-t[i-1];sd+=x*x}
+  sd=Math.sqrt(sd/Math.max(1,t.length-1));
+  const side=c.dir==='mom'?(last>=first?'buy':'sell'):c.dir;
+  let ok=true;
+  if(c.k>0){ if(sd>0)ok=Math.abs(d)>=c.k*sd; else ok=d!==0; }
+  return {side,ok};
+}
+
 function close(p,why){
   const v=pnl(p);
-  S.bal+=v; v>0?S.wins++:S.losses++;
+  S.bal+=v; if(v>0){S.wins++;S.closs=0}else{S.losses++;S.closs++}
   S.hist.unshift({side:p.side,entry:p.entry,exit:p.side==='buy'?S.bid:S.ask,v,why});
   S.open.splice(S.open.indexOf(p),1);
 }
 
-function onPrice(mid,now){
+function onPrice(mid,now,bid,ask){
   lastTick=now;
-  S.bid=mid-cfg.spread/2; S.ask=mid+cfg.spread/2;
-  S.mids.push(mid); if(S.mids.length>20)S.mids.shift();
+  if(bid>0&&ask>=bid){S.bid=bid;S.ask=ask}else{S.bid=mid-cfg.spread/2;S.ask=mid+cfg.spread/2}
+  S.mids.push(mid); if(S.mids.length>cfg.look)S.mids.shift();
   for(const p of [...S.open]){
     const move=p.side==='buy'?S.bid-p.entry:p.entry-S.ask;
     if(move>=cfg.tp)close(p,'TP');
     else if(cfg.sl>0&&move<=-cfg.sl)close(p,'SL');
+    else if(cfg.be>0){
+      const v=pnl(p);
+      if(!p.armed&&v>=cfg.be)p.armed=true;
+      else if(p.armed&&v<=0.1)close(p,'BE');
+    }
   }
   const eq=S.bal+floating();
   S.peak=Math.max(S.peak,eq); S.dd=Math.max(S.dd,S.peak-eq);
   if(cfg.lim>0&&S.start-eq>=cfg.lim){
     [...S.open].forEach(p=>close(p,'LIMIT'));
     stop('Loss limit hit. Stopped.');
-  } else if(S.open.length<cfg.max&&S.mids.length>=20&&now-S.lastOpen>=1000){
-    const side=cfg.dir==='mom'?(mid>=S.mids[0]?'buy':'sell'):cfg.dir;
-    S.open.push({side,entry:side==='buy'?S.ask:S.bid});
-    S.spread+=cfg.spread*cfg.lot; S.lastOpen=now;
+  } else if(cfg.cl>0&&S.closs>=cfg.cl){
+    [...S.open].forEach(p=>close(p,'STREAK'));
+    stop('Stopped after '+S.closs+' losses in a row.');
+  } else if(S.open.length<cfg.max&&S.mids.length>=cfg.look&&now-S.lastOpen>=cfg.cd*1000){
+    const g=sigOf(S.mids,cfg);
+    if(g.ok){
+      S.open.push({side:g.side,entry:g.side==='buy'?S.ask:S.bid});
+      S.spread+=(S.ask-S.bid)*cfg.lot; S.lastOpen=now;
+    }
   }
 }
 
@@ -137,48 +181,57 @@ function render(){
   $('dd').textContent=f(S.dd); $('sp').textContent=f(S.spread);
   const c=readCfg();
   $('be').textContent=c.sl>0?'Win rate needed to break even: about '+(100*c.sl/(c.sl+c.tp)).toFixed(1)+'%':'No stop loss: the win rate will look high while losing trades stay open. Watch equity, not balance.';
-  $('open').innerHTML=S.open.map(p=>{const v=pnl(p);return `<div class="row"><span>${p.side.toUpperCase()} ${cfg.lot} <span class="mu">${f(p.entry)} → ${f(p.side==='buy'?S.bid:S.ask)}</span></span><b class="${v>0?'pos':'neg'}">${f(v)}</b></div>`}).join('')||'<div class="mu">None</div>';
+  $('open').innerHTML=S.open.map(p=>{const v=pnl(p);return `<div class="row"><span>${p.side.toUpperCase()} ${cfg.lot} <span class="mu">${f(p.entry)} → ${f(p.side==='buy'?S.bid:S.ask)}${p.armed?' · BE armed':''}</span></span><b class="${v>0?'pos':'neg'}">${f(v)}</b></div>`}).join('')||'<div class="mu">None</div>';
   $('log').innerHTML=S.hist.slice(0,100).map(t=>`<div class="row"><span>${t.side.toUpperCase()} ${f(t.entry)} → ${f(t.exit)} <span class="mu">${t.why}</span></span><b class="${t.v>0?'pos':'neg'}">${f(t.v)}</b></div>`).join('');
 }
 
-function connect(i){
-  const urls=['wss://stream.binance.com:9443/ws/btcusdt@bookTicker','wss://data-stream.binance.vision/ws/btcusdt@bookTicker'];
+function connect(){
   let sock;
-  try{sock=new WebSocket(urls[i%2])}
-  catch(err){stop('Live feed blocked here. Open the file in Chrome or Safari, or pick test prices.');return}
+  try{sock=new WebSocket(PUB)}
+  catch(err){stop('Feed blocked here. Open the file in Chrome or Safari, or pick test prices.');return}
   ws=sock;
-  let last=0;
-  sock.onopen=()=>{if(sock===ws)$('status').textContent='Connected, collecting prices'};
+  let opened=false;
+  sock.onopen=()=>{
+    if(sock!==ws)return;
+    opened=true;
+    sock.send(JSON.stringify({ticks:cfg.sym,subscribe:1,req_id:1}));
+    $('status').textContent='Connected to Deriv, waiting for '+cfg.sym+' ticks';
+  };
   sock.onmessage=e=>{
     if(!running||sock!==ws)return;
-    const now=Date.now(); if(now-last<250)return; last=now;
-    const d=JSON.parse(e.data);
-    $('status').textContent='Running on live prices';
-    onPrice((+d.b+ +d.a)/2,now); render();
+    let m; try{m=JSON.parse(e.data)}catch(_){return}
+    if(m.error){$('status').textContent='Deriv: '+(m.error.message||m.error.code);return}
+    if(!m.tick)return;
+    const now=Date.now(),t=m.tick;
+    $('status').textContent='Running on Deriv '+t.symbol+' ticks';
+    onPrice(+t.quote,now,+t.bid,+t.ask); render();
   };
   sock.onclose=()=>{
     if(!running||sock!==ws)return;
-    $('status').textContent='Feed lost, reconnecting';
-    setTimeout(()=>{if(running&&sock===ws)connect(i+1)},2000);
+    $('status').textContent=opened?'Feed lost, reconnecting':'Deriv public feed unreachable — retrying';
+    recon=setTimeout(()=>{if(running&&sock===ws)connect()},2000);
   };
 }
 
 function setLocked(v){document.querySelectorAll('input,select').forEach(e=>e.disabled=v)}
 function start(){
   cfg=readCfg();
+  if(!cfg.sym){$('status').textContent='Type or pick a symbol';return}
   if(!cfg.lot||!cfg.tp||!cfg.max){$('status').textContent='Lot, take profit and max positions must be above 0';return}
   running=true; setLocked(true); $('go').textContent='Stop'; S.mids=[]; lastTick=Date.now();
   if($('src').value==='live'){
-    $('status').textContent='Connecting'; connect(0);
-    watch=setInterval(()=>{if(Date.now()-lastTick>8000)$('status').textContent='No prices arriving. Open this file in Chrome or Safari, or pick test prices.'},2000);
+    $('status').textContent='Connecting to Deriv '+cfg.sym;
+    connect();
+    watch=setInterval(()=>{if(Date.now()-lastTick>15000)$('status').textContent='No '+cfg.sym+' prices arriving. Check the symbol, or open this file in Chrome or Safari.'},2000);
   } else {
     $('status').textContent='Running on RANDOM test prices';
+    testPx=/^cry/.test(cfg.sym)?85000:1000;
     let t=Date.now();
-    timer=setInterval(()=>{if(!running)return;t+=250;testPx+=(Math.random()-.5)*6;onPrice(testPx,t);render()},100);
+    timer=setInterval(()=>{if(!running)return;t+=250;testPx+=(Math.random()-.5)*testPx*0.00007;onPrice(testPx,t);render()},100);
   }
 }
 function stop(msg){
-  running=false; clearInterval(timer); clearInterval(watch);
+  running=false; clearInterval(timer); clearInterval(watch); clearTimeout(recon);
   if(ws){const s=ws;ws=null;s.close()}
   setLocked(false); $('go').textContent='Start'; $('status').textContent=msg||'Stopped';
 }
@@ -208,11 +261,12 @@ function ask(msg){
 async function dStart(){
   const mode=$('mode').value;
   if(D&&D.open.size){
-    if(D.halted){halt();return say('Loss limit hit. Close the open trades first.')}
+    if(D.halted){halt();return say('Loss limit or loss streak hit. Close the open trades first.')}
     D.cfg={...dCfg(),sym:D.cfg.sym}; D.run=true; D.fails=0; lockD(true); say('Running on '+mode.toUpperCase()); return;
   }
   if(D)dDrop();
   const cfg=dCfg();
+  if(!cfg.sym)return say('Type or pick a symbol');
   if(!$('app').value.trim()||!$('pat').value.trim())return say('Enter your Deriv App ID and API token');
   if(!(cfg.stake>0&&cfg.mult>0&&cfg.tp>0&&cfg.sl>0&&cfg.max>0&&cfg.lim>0))return say('Stake, multiplier, TP, SL, max positions and loss limit must all be above 0');
   if(cfg.sl>cfg.stake)return say('Stop loss cannot be more than the stake');
@@ -226,7 +280,7 @@ async function dStart(){
     if(!url.includes('/ws/'+mode))throw new Error('Deriv returned the wrong account type');
     const sock=new WebSocket(url);
     D={ws:sock,mode,cfg,id:acc.account_id,cur:acc.currency,bal:+acc.balance,req:0,wait:{},open:new Map(),hist:[],ticks:[],
-       run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,comm:0,wins:0,losses:0,last:0,fails:0,ping:null};
+       run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,comm:0,wins:0,losses:0,closs:0,last:0,fails:0,ping:null};
     await new Promise((res,rej)=>{sock.onopen=res;sock.onerror=()=>rej(new Error('WebSocket failed'))});
     sock.onmessage=e=>dMsg(sock,JSON.parse(e.data));
     sock.onclose=()=>{
@@ -248,7 +302,8 @@ async function dStart(){
 }
 function dCfg(){
   return {sym:$('sym').value.trim(),stake:num('stake'),mult:num('mult'),tp:num('dtp'),sl:num('dsl'),
-          max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value};
+          max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,
+          look:Math.max(2,Math.floor(num('look'))||5),cd:num('cd'),k:num('k'),be:num('beArm'),cl:Math.floor(num('cl'))};
 }
 function dDrop(){
   if(D){clearInterval(D.ping);D.ws.onclose=null;D.ws.close();D=null}
@@ -271,8 +326,11 @@ function dUpdate(c){
   const p=D.open.get(c.contract_id); if(!p)return;
   p.profit=+c.profit||0; p.spot=c.current_spot; p.entry=c.entry_spot??p.entry;
   if(c.is_sold){
-    D.open.delete(c.contract_id); D.pnl+=p.profit; p.profit>0?D.wins++:D.losses++;
+    D.open.delete(c.contract_id); D.pnl+=p.profit; if(p.profit>0){D.wins++;D.closs=0}else{D.losses++;D.closs++}
     D.hist.unshift(p);
+  } else if(D.cfg.be>0&&!p.closing){
+    if(!p.armed&&p.profit>=D.cfg.be)p.armed=true;
+    else if(p.armed&&p.profit<=0.1){p.closing=true;ask({sell:c.contract_id,price:0}).catch(e=>{p.closing=false;say('Breakeven close failed: '+e.message)})}
   }
   dRisk();
 }
@@ -283,6 +341,9 @@ function dRisk(){
   if(!D.halted&&total<=-D.cfg.lim){
     D.halted=true; D.run=false; running=false; $('go').textContent='Start';
     say('Loss limit hit. Closing trades.'); dCloseAll();
+  } else if(!D.halted&&D.cfg.cl>0&&D.closs>=D.cfg.cl){
+    D.halted=true; D.run=false; running=false; $('go').textContent='Start';
+    say('Stopped after '+D.closs+' losses in a row. Closing trades.'); dCloseAll();
   }
 }
 function dCloseAll(){
@@ -290,8 +351,9 @@ function dCloseAll(){
   for(const id of D.open.keys())ask({sell:id,price:0}).catch(e=>say('CLOSE FAILED, check Deriv: '+e.message));
 }
 function dTick(q){
-  D.ticks.push(q); if(D.ticks.length>5)D.ticks.shift();
-  if(!D.run||D.busy||D.ticks.length<5||D.open.size>=D.cfg.max||Date.now()-D.last<5000)return;
+  D.ticks.push(q); if(D.ticks.length>D.cfg.look)D.ticks.shift();
+  if(!D.run||D.busy||D.ticks.length<D.cfg.look||D.open.size>=D.cfg.max||Date.now()-D.last<D.cfg.cd*1000)return;
+  if(!sigOf(D.ticks,D.cfg).ok)return;
   dEnter(q);
 }
 async function dEnter(q){
@@ -327,7 +389,7 @@ function dRender(){
   $('wr').textContent=n?(100*D.wins/n).toFixed(1)+'%':'--';
   $('net').textContent=f(net); col($('net'),net); $('dd').textContent=f(D.dd); $('sp').textContent=f(D.comm);
   $('be').textContent='Win rate needed to break even: about '+(100*D.cfg.sl/(D.cfg.sl+D.cfg.tp)).toFixed(1)+'%';
-  const line=(p,extra)=>`<div class="row"><span>${p.side.toUpperCase()} <span class="mu">${p.entry} ${extra}</span></span><b class="${p.profit>0?'pos':'neg'}">${f(p.profit)}</b></div>`;
+  const line=(p,extra)=>`<div class="row"><span>${p.side.toUpperCase()} <span class="mu">${p.entry} ${extra}${p.armed?' · BE armed':''}</span></span><b class="${p.profit>0?'pos':'neg'}">${f(p.profit)}</b></div>`;
   $('open').innerHTML=[...D.open.values()].map(p=>line(p,'→ '+p.spot)).join('')||'<div class="mu">None</div>';
   $('log').innerHTML=D.hist.slice(0,100).map(p=>line(p,'')).join('');
 }
@@ -336,7 +398,7 @@ function modeChange(){
   dDrop(); reset();
   const m=$('mode').value;
   $('dbox').style.display=m==='paper'?'none':'block';
-  $('tag').textContent=m==='paper'?'PAPER: no orders are sent.':m==='demo'?'DEMO: orders go to your Deriv demo account.':'LIVE: REAL MONEY orders go to your Deriv account.';
+  $('tag').textContent=m==='paper'?'PAPER: simulated on Deriv public ticks — no orders are sent.':m==='demo'?'DEMO: orders go to your Deriv demo account.':'LIVE: REAL MONEY orders go to your Deriv account.';
   ['src','lot','spread','tp','sl','start'].forEach(id=>$(id).parentElement.style.display=m==='paper'?'':'none');
   $('sp').previousElementSibling.textContent=m==='paper'?'Spread paid':'Commission';
   $('eq').previousElementSibling.textContent=m==='paper'?'Equity':'Session P/L';
