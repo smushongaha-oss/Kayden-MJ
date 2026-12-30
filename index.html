@@ -27,6 +27,12 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
 table.tg{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
 table.tg th,table.tg td{text-align:left;padding:3px 4px;border-bottom:1px solid var(--line)}
 table.tg th{color:var(--mu);font-weight:600}
+.dsg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:4px 0 8px}
+.ds{text-align:center;background:#0b0f17;border:1px solid var(--line);border-radius:6px;padding:4px 0}
+.ds b{display:block;font-size:15px}
+.ds span{font-size:11px;color:var(--mu);font-variant-numeric:tabular-nums}
+.ds.hot{border-color:#1f5c39;background:#12301f}.ds.hot span{color:#3fe08f}
+.ds.cold{border-color:#6b2530;background:#2b1218}.ds.cold span{color:#ff5d6c}
 </style>
 </head>
 <body>
@@ -50,6 +56,7 @@ table.tg th{color:var(--mu);font-weight:600}
   <div class="big" id="float">0.00 USD</div>
   <div class="row"><span>Balance</span><b id="bal">--</b></div>
   <div class="row"><span>Equity</span><b id="eq">--</b></div>
+  <div class="mu" id="gate" style="margin-top:4px"></div>
 </div>
 
 <div class="card"><div class="mu">Open positions</div><div id="open"></div></div>
@@ -62,12 +69,15 @@ table.tg th{color:var(--mu);font-weight:600}
     <div><label>Net P/L</label><b id="net">0.00</b></div>
     <div><label>Max drawdown</label><b id="dd">0.00</b></div>
     <div><label>Staked</label><b id="sp">0.00</b></div>
+    <div><label>Skipped (stats filter)</label><b id="skip">0</b></div>
   </div>
 </div>
 
 <div class="card">
   <div class="row"><span class="mu">Last digits (newest on the right)</span><span class="mu" id="digNow">digit --</span></div>
   <div id="digStrip" style="margin:4px 0 8px"><span class="mu">waiting for ticks…</span></div>
+  <div class="mu" id="statHdr">Digit stats · last 1000 ticks (like dtrader's Last digit prediction: highest green, lowest red)</div>
+  <div id="digStat" class="dsg"></div>
   <table class="tg" id="tg"></table>
   <div class="mu" id="be" style="margin-top:8px"></div>
 </div>
@@ -84,8 +94,9 @@ table.tg th{color:var(--mu);font-weight:600}
     <div><label>Loss limit (USD)</label><input id="lim" type="number" value="50"></div>
     <div><label>Profit target (USD, 0 = off)</label><input id="tpSess" type="number" step="0.1" value="0"></div>
     <div><label>Cooldown (seconds)</label><input id="cd" type="number" step="0.5" value="0"></div>
-    <div><label>Target pick</label><select id="pick"><option value="rotate">Rotate through targets</option><option value="hot">Hottest (recent hits vs chance)</option><option value="first">First target only</option></select></div>
-    <div><label>Hit-rate window (ticks)</label><input id="statN" type="number" value="100"></div>
+    <div><label>Target pick</label><select id="pick"><option value="stats">Stats: best recent edge (uses % table)</option><option value="rotate">Rotate through targets</option><option value="hot">Hottest (recent hits vs chance)</option><option value="first">First target only</option></select></div>
+    <div><label>Stats window (ticks, 100–1000)</label><input id="statN" type="number" min="100" max="1000" value="1000"></div>
+    <div><label>Min stats edge (pts, −99 = off)</label><input id="minEdge" type="number" step="0.5" value="0"></div>
     <div><label>Stop after N losses (0 = off)</label><input id="cl" type="number" value="0"></div>
     <div><label>Start balance (paper)</label><input id="start" type="number" value="10000"></div>
   </div>
@@ -145,18 +156,52 @@ const fm=v=>(+v||0).toFixed(2);
 const fmx=m=>String(Math.round(m*1000)/1000);
 const fmtPrice=q=>(+q).toFixed(5).replace(/0+$/,'').replace(/\.$/,'');
 const col=(el,v)=>el.className=(el.id==='float'?'big ':'')+(v>0?'pos':v<0?'neg':'');
+const snum=id=>{const v=parseFloat($(id).value);return isFinite(v)?v:0};
+
+/* Digit stats: dtrader's Last digit prediction percentages are digit counts over the last 1000 ticks
+   (every value is a whole count / 1000). We rebuild the same table from ticks_history + live ticks. */
+const GATE_MIN=100;
+function digitPct(digits,n){
+  const a=digits.slice(-n),N=a.length,c=new Array(10).fill(0);
+  for(const d of a)c[d]++;
+  return {N:N,pct:c.map(x=>N?100*x/N:0)};
+}
+function empWin(digits,side,b,n){
+  const s=digitPct(digits,n); let h=0;
+  for(let d=0;d<10;d++) if(winsDigit(d,side,b)) h+=s.pct[d];
+  return h;
+}
+function payoutMult(side,b,quotes){ const q=quotes[side+'_'+b]; return q&&q.mult>1?q.mult:baseMult(side,b); }
+/* pick a target and decide whether the stats allow executing now:
+   edge (pts) = empirical win% over the last statN ticks − break-even % (100/mult).
+   ok when edge >= minEdge. minEdge <= -50 disables the filter. */
+function chooseTrade(c,digits,quotes,rot){
+  const n=Math.min(c.statN,digits.length);
+  if(n<GATE_MIN){
+    const b=c.targets[rot%c.targets.length];
+    return {b:b,emp:null,be:null,edge:null,ok:c.minEdge<=-50};
+  }
+  let b;
+  if(c.pick==='stats'){
+    let best=-1e9; b=c.targets[0];
+    for(const t of c.targets){ const e=empWin(digits,c.side,t,n)/100*payoutMult(c.side,t,quotes)-1; if(e>best+1e-12){best=e;b=t} }
+  } else b=pickBarrier(c,digits,rot);
+  const mult=payoutMult(c.side,b,quotes);
+  const emp=empWin(digits,c.side,b,n)/100, be=1/mult, edge=(emp-be)*100;
+  return {b:b,emp:emp,be:be,edge:edge,ok:edge>=c.minEdge-1e-9};
+}
 
 let S,cfg,ws=null,timer=null,watch=null,recon=null,running=false,lastTick=0,testPx=1000,quoteSeq=1000;
 
 function fresh(){
   const start=num('start');
-  return {start,bal:start,open:[],hist:[],digits:[],wins:0,losses:0,closs:0,staked:0,peak:start,dd:0,lastOpen:0,quote:null,lastDigit:null,rot:0,px:{},qwait:{},qAt:0,done:false};
+  return {start,bal:start,open:[],hist:[],digits:[],wins:0,losses:0,closs:0,staked:0,peak:start,dd:0,lastOpen:0,quote:null,lastDigit:null,rot:0,px:{},qwait:{},qAt:0,done:false,skip:0,lastPick:null};
 }
 function readCfg(){
   const side=$('side').value==='under'?'under':'over';
   return {sym:$('sym').value.trim(),side:side,targets:parseTargets($('targets').value,side),dur:Math.max(1,Math.floor(num('dur'))||1),
     stake:num('stake'),tpSess:num('tpSess'),lim:num('lim'),max:Math.floor(num('max')),cd:num('cd'),pick:$('pick').value,
-    statN:Math.max(10,Math.floor(num('statN'))||100),cl:Math.floor(num('cl')),start:num('start')};
+    statN:Math.min(1000,Math.max(100,Math.floor(num('statN'))||1000)),minEdge:snum('minEdge'),cl:Math.floor(num('cl')),start:num('start')};
 }
 function closePaper(c,win){
   const v=win?+(c.stake*c.mult-c.stake).toFixed(2):-c.stake;
@@ -165,8 +210,7 @@ function closePaper(c,win){
   S.hist.unshift({side:c.side,barrier:c.barrier,stake:c.stake,profit:v,mult:c.mult,win:win});
   S.open.splice(S.open.indexOf(c),1);
 }
-function openPaper(now){
-  const b=pickBarrier(cfg,S.digits,S.rot++);
+function openPaper(now,b){
   const px=S.px[cfg.side+'_'+b];
   const mult=px&&px.mult>1?px.mult:baseMult(cfg.side,b);
   S.open.push({side:cfg.side,barrier:b,left:cfg.dur,stake:cfg.stake,mult:mult});
@@ -174,7 +218,7 @@ function openPaper(now){
 }
 function onTick(q,digit,now){
   lastTick=now; S.quote=q; S.lastDigit=digit;
-  S.digits.push(digit); if(S.digits.length>600)S.digits.shift();
+  S.digits.push(digit); if(S.digits.length>1000)S.digits.shift();
   for(const c of [...S.open]){
     c.left--;
     if(c.left<=0)closePaper(c,winsDigit(digit,c.side,c.barrier));
@@ -185,19 +229,34 @@ function onTick(q,digit,now){
     if(cfg.tpSess>0&&S.bal-S.start>=cfg.tpSess){S.done=true;return stop('Profit target hit: +'+fm(S.bal-S.start)+' USD. Stopped.');}
     if(cfg.cl>0&&S.closs>=cfg.cl)return stop('Stopped after '+S.closs+' losses in a row.');
   }
-  if(S.open.length<cfg.max&&S.digits.length>=5&&now-S.lastOpen>=cfg.cd*1000)openPaper(now);
+  if(S.open.length<cfg.max&&S.digits.length>=5&&now-S.lastOpen>=cfg.cd*1000){
+    const pick=chooseTrade(cfg,S.digits,S.px,S.rot);
+    S.lastPick=pick;
+    if(pick.ok){S.rot++;openPaper(now,pick.b)}
+    else S.skip++;
+  }
 }
 
-function renderDigits(digits,side,targets){
+function renderDigits(digits,side,targets,statN){
   $('digNow').textContent=digits.length?('last digit '+digits[digits.length-1]):'digit --';
   const last=digits.slice(-30);
   const hi=targets.length?targets[0]:null;
   $('digStrip').innerHTML=last.map((d,i)=>`<span class="dg ${hi!==null&&winsDigit(d,side,hi)?'win':''} ${i===last.length-1?'last':''}">${d}</span>`).join('')||'<span class="mu">waiting for ticks…</span>';
+  const s=digitPct(digits,statN);
+  if(s.N){
+    let mx=0,mn=9;
+    for(let d=0;d<10;d++){ if(s.pct[d]>s.pct[mx])mx=d; if(s.pct[d]<s.pct[mn])mn=d; }
+    $('digStat').innerHTML=s.pct.map((v,d)=>`<div class="ds ${d===mx?'hot':d===mn?'cold':''}"><b>${d}</b><span>${v.toFixed(1)}%</span></div>`).join('');
+    $('statHdr').textContent='Digit stats · last '+s.N+' ticks (dtrader Last digit prediction style: highest green, lowest red)';
+  } else {
+    $('digStat').innerHTML='';
+    $('statHdr').textContent='Digit stats · waiting for tick history…';
+  }
 }
 function renderTargets(side,targets,digits,quotes,statN){
   if(!targets.length){$('tg').innerHTML='';$('be').textContent='';return}
   const n=Math.min(statN,digits.length);
-  let html='<tr><th>Target</th><th>Last '+statN+' ticks</th><th>Payout</th><th>Break-even</th><th>True chance</th><th>House edge</th></tr>';
+  let html='<tr><th>Target</th><th>Last '+n+' ticks</th><th>Pays</th><th>Break-even</th><th>Edge</th><th>True chance</th></tr>';
   const parts=[];
   for(const b of targets){
     const q=quotes[side+'_'+b];
@@ -205,11 +264,24 @@ function renderTargets(side,targets,digits,quotes,statN){
     const mult=live?q.mult:baseMult(side,b);
     const p=winProb(side,b);
     const h=hitRate(digits,side,b,n);
-    html+='<tr><td><b>'+(side==='over'?'Over ':'Under ')+b+'</b></td><td>'+(n?h.hits+'/'+n+' ('+(100*h.rate).toFixed(1)+'%)':'--')+'</td><td>'+fmx(mult)+'×'+(live?'':'*')+'</td><td>'+(100/mult).toFixed(1)+'%</td><td>'+(100*p).toFixed(0)+'%</td><td>'+((1-mult*p)*100).toFixed(1)+'%</td></tr>';
+    const be=100/mult, emp=n?100*h.rate:null, edge=n?emp-be:null;
+    html+='<tr><td><b>'+(side==='over'?'Over ':'Under ')+b+'</b></td><td>'+(n?h.hits+'/'+n+' ('+emp.toFixed(1)+'%)':'--')+'</td><td>'+fmx(mult)+'×'+(live?'':'*')+'</td><td>'+be.toFixed(1)+'%</td><td class="'+(edge===null?'':edge>0?'pos':'neg')+'">'+(edge===null?'--':(edge>0?'+':'')+edge.toFixed(1))+'</td><td>'+(100*p).toFixed(0)+'%</td></tr>';
     parts.push((side==='over'?'Over ':'Under ')+b+' wins '+(100*p).toFixed(0)+'% of ticks and pays '+fmx(mult)+'× (needs '+(100/mult).toFixed(1)+'% to break even, house edge '+((1-mult*p)*100).toFixed(1)+'%)');
   }
   $('tg').innerHTML=html;
-  $('be').textContent=parts.join(' · ')+'. Last digits are random, so no filter changes these odds; * = fallback payout until Deriv quote arrives. Never risk money you cannot afford to lose.';
+  $('be').textContent=parts.join(' · ')+'. Edge = recent win% − break-even% (pts). Digits are independent, so a positive sample edge does not carry into the next tick; * = fallback payout until the Deriv quote arrives. Never risk money you cannot afford to lose.';
+}
+function renderGate(pick,c,digits){
+  const el=$('gate'); if(!el)return;
+  if(!c.targets.length){el.textContent='';return}
+  if(!pick){el.textContent='Stats filter: waiting for a tick…';return}
+  const side=c.side==='over'?'Over ':'Under ';
+  if(pick.edge===null){
+    el.textContent='Stats filter: need '+GATE_MIN+'+ ticks before judging ('+Math.min(c.statN,digits.length)+' so far) · '+(c.minEdge<=-50?'filter OFF':'no trades until then');
+    return;
+  }
+  const head=side+pick.b+' · recent win '+(100*pick.emp).toFixed(1)+'% vs break-even '+(100*pick.be).toFixed(1)+'% → edge '+(pick.edge>0?'+':'')+pick.edge.toFixed(1)+' pts · ';
+  el.textContent=head+(pick.ok?'EXECUTE (min edge '+c.minEdge+')':'SKIPPED (below min edge '+c.minEdge+')');
 }
 
 function render(){
@@ -221,10 +293,12 @@ function render(){
   $('wr').textContent=n?(100*S.wins/n).toFixed(1)+'%':'--';
   $('net').textContent=fm(net); col($('net'),net);
   $('dd').textContent=fm(S.dd); $('sp').textContent=fm(S.staked);
+  $('skip').textContent=S.skip;
   $('open').innerHTML=S.open.map(p=>`<div class="row"><span>${(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">stake ${fm(p.stake)} · ${fmx(p.mult)}× · ${p.left} tick${p.left>1?'s':''} left</span></span><b class="mu">…</b></div>`).join('')||'<div class="mu">None</div>';
   $('log').innerHTML=S.hist.slice(0,100).map(t=>`<div class="row"><span>${(t.side==='over'?'OVER ':'UNDER ')+t.barrier} <span class="mu">${fmx(t.mult)}×</span></span><b class="${t.profit>0?'pos':'neg'}">${fm(t.profit)}</b></div>`).join('');
-  renderDigits(S.digits,cfg.side,cfg.targets);
+  renderDigits(S.digits,cfg.side,cfg.targets,cfg.statN);
   renderTargets(cfg.side,cfg.targets,S.digits,S.px,cfg.statN);
+  renderGate(S.lastPick,cfg,S.digits);
 }
 
 function reqQuote(sock,b){
@@ -241,6 +315,7 @@ function connect(){
   sock.onopen=()=>{
     if(sock!==ws)return;
     opened=true; S.qAt=0;
+    sock.send(JSON.stringify({ticks_history:cfg.sym,count:1000,end:'latest',style:'ticks',req_id:2}));
     sock.send(JSON.stringify({ticks:cfg.sym,subscribe:1,req_id:1}));
     $('status').textContent='Connected to Deriv, waiting for '+cfg.sym+' ticks';
   };
@@ -253,7 +328,12 @@ function connect(){
       if(ask>0&&pay>0)S.px[k]={mult:pay/ask,payout:pay,ask:ask,at:Date.now()};
       return;
     }
-    if(m.error){ if(S.qwait[m.req_id]){delete S.qwait[m.req_id];return} $('status').textContent='Deriv: '+(m.error.message||m.error.code); return; }
+    if(m.history&&m.history.prices){
+      S.digits=m.history.prices.map(p=>digitOf(p,m.pip_size)).concat(S.digits);
+      if(S.digits.length>1000)S.digits=S.digits.slice(-1000);
+      render(); return;
+    }
+    if(m.error){ if(S.qwait[m.req_id]){delete S.qwait[m.req_id];return} if(m.req_id===2)return; $('status').textContent='Deriv: '+(m.error.message||m.error.code); return; }
     if(!m.tick||m.tick.symbol!==cfg.sym)return;
     const now=Date.now(),t=m.tick;
     $('status').textContent='Running on Deriv '+t.symbol+' ticks';
@@ -274,7 +354,7 @@ function start(){
   if(!cfg.targets.length){$('status').textContent=cfg.side==='over'?'Over targets must be digits 0-8 (e.g. 7,8)':'Under targets must be digits 1-9 (e.g. 1,2)';return}
   if(cfg.dur<1||cfg.dur>10){$('status').textContent='Duration in ticks must be 1-10';return}
   if(!(cfg.stake>0&&cfg.max>0)){$('status').textContent='Stake and max open must be above 0';return}
-  running=true; setLocked(true); $('go').textContent='Stop'; S.digits=[]; S.rot=0; S.qAt=0; S.px={}; S.qwait={}; S.closs=0; lastTick=Date.now();
+  running=true; setLocked(true); $('go').textContent='Stop'; S.digits=[]; S.rot=0; S.qAt=0; S.px={}; S.qwait={}; S.closs=0; S.skip=0; S.lastPick=null; lastTick=Date.now();
   if($('src').value==='live'){
     $('status').textContent='Connecting to Deriv '+cfg.sym;
     connect();
@@ -338,7 +418,7 @@ async function dStart(){
     const sock=new WebSocket(url);
     D={ws:sock,mode,cfg,id:acc.account_id,cur:acc.currency,bal:+acc.balance,req:0,wait:{},open:new Map(),hist:[],
        run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,staked:0,wins:0,losses:0,closs:0,last:0,fails:0,ping:null,
-       digits:[],quote:null,lastDigit:null,rot:0,quotes:{}};
+       digits:[],quote:null,lastDigit:null,rot:0,quotes:{},skip:0,lastPick:null};
     await new Promise((res,rej)=>{sock.onopen=res;sock.onerror=()=>rej(new Error('WebSocket failed'))});
     sock.onmessage=e=>dMsg(sock,JSON.parse(e.data));
     sock.onclose=()=>{
@@ -351,6 +431,7 @@ async function dStart(){
     const old=(port.portfolio?.contracts||[]).filter(c=>(c.underlying_symbol||c.symbol)===cfg.sym);
     if(old.length)throw new Error(old.length+' open trade(s) on '+cfg.sym+' already. Close them in Deriv first.');
     await ask({balance:1,subscribe:1});
+    try{ const h=await ask({ticks_history:cfg.sym,count:1000,end:'latest',style:'ticks'}); if(h&&h.history&&h.history.prices)D.digits=h.history.prices.map(p=>digitOf(p,h.pip_size)).slice(-1000); }catch(e){}
     await ask({ticks:cfg.sym,subscribe:1});
     D.run=true; say('Running on '+mode.toUpperCase()+' '+D.id);
   }catch(err){
@@ -362,7 +443,7 @@ function dCfg(){
   const side=$('side').value==='under'?'under':'over';
   return {sym:$('sym').value.trim(),side:side,targets:parseTargets($('targets').value,side),dur:Math.max(1,Math.floor(num('dur'))||1),
     stake:num('stake'),tpSess:num('tpSess'),lim:num('lim'),max:Math.floor(num('max')),cd:num('cd'),pick:$('pick').value,
-    statN:Math.max(10,Math.floor(num('statN'))||100),cl:Math.floor(num('cl'))};
+    statN:Math.min(1000,Math.max(100,Math.floor(num('statN'))||1000)),minEdge:snum('minEdge'),cl:Math.floor(num('cl'))};
 }
 function dDrop(){
   if(D){clearInterval(D.ping);D.ws.onclose=null;D.ws.close();D=null}
@@ -414,13 +495,16 @@ function dCloseAll(){
 function dTick(t){
   const q=+t.quote, dg=digitOf(q,t.pip_size);
   D.quote=q; D.lastDigit=dg;
-  D.digits.push(dg); if(D.digits.length>600)D.digits.shift();
+  D.digits.push(dg); if(D.digits.length>1000)D.digits.shift();
   if(!D.run||D.busy||D.open.size>=D.cfg.max||Date.now()-D.last<D.cfg.cd*1000||D.digits.length<5)return;
-  dEnter(q);
+  const pick=chooseTrade(D.cfg,D.digits,D.quotes,D.rot);
+  D.lastPick=pick;
+  if(!pick.ok){D.skip++;return}
+  D.rot++;
+  dEnter(q,pick.b);
 }
-async function dEnter(q){
+async function dEnter(q,barrier){
   const d=D,c=d.cfg; d.busy=true; d.last=Date.now();
-  const barrier=pickBarrier(c,d.digits,d.rot++);
   const key=c.side+'_'+barrier;
   try{
     const pr=(await ask({proposal:1,amount:c.stake,basis:'stake',contract_type:c.side==='over'?'DIGITOVER':'DIGITUNDER',currency:d.cur,
@@ -453,10 +537,12 @@ function dRender(){
   $('n').textContent=n; $('wl').textContent=D.wins+' / '+D.losses;
   $('wr').textContent=n?(100*D.wins/n).toFixed(1)+'%':'--';
   $('net').textContent=fm(net); col($('net'),net); $('dd').textContent=fm(D.dd); $('sp').textContent=fm(D.staked);
+  $('skip').textContent=D.skip;
   $('open').innerHTML=[...D.open.values()].map(p=>`<div class="row"><span>${(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">stake ${fm(p.stake)} · ${fmx(p.mult)}×</span></span><b class="${p.profit>0?'pos':p.profit<0?'neg':''}">${fm(p.profit)}</b></div>`).join('')||'<div class="mu">None</div>';
   $('log').innerHTML=D.hist.slice(0,100).map(p=>`<div class="row"><span>${(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">${fmx(p.mult)}×</span></span><b class="${p.profit>0?'pos':'neg'}">${fm(p.profit)}</b></div>`).join('');
-  renderDigits(D.digits,D.cfg.side,D.cfg.targets);
+  renderDigits(D.digits,D.cfg.side,D.cfg.targets,D.cfg.statN);
   renderTargets(D.cfg.side,D.cfg.targets,D.digits,D.quotes,D.cfg.statN);
+  renderGate(D.lastPick,D.cfg,D.digits);
 }
 function modeChange(){
   if(D&&D.open.size){$('mode').value=D.mode;return say('Close open Deriv trades before changing mode')}
@@ -486,7 +572,7 @@ $('reset').onclick=()=>{
 };
 $('closeAll').onclick=()=>{if(D){D.run=false;halt();dCloseAll()}};
 $('mode').onchange=modeChange;
-['side','targets','pick','statN','stake'].forEach(id=>$(id).oninput=()=>{if(!running&&!isD()){cfg=readCfg();render()}});
+['side','targets','pick','statN','minEdge','stake'].forEach(id=>$(id).oninput=()=>{if(!running&&!isD()){cfg=readCfg();render()}});
 $('src').onchange=reset;
 modeChange();
 </script>
