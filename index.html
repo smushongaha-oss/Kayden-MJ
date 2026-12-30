@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Deriv Tick Scalper</title>
+<title>Deriv Over/Under Auto</title>
 <style>
 :root{--bg:#0e1014;--card:#171a21;--line:#272b35;--tx:#e8eaf0;--mu:#8b92a3;--up:#4c8dff;--dn:#ff5d6c;--ok:#2fc48d}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;padding:12px;max-width:600px;margin:auto}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;padding:12px;max-width:620px;margin:auto}
 h1{font-size:17px;margin:0}
 .tag{color:#ffc857;font-size:12px;margin:2px 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
@@ -21,10 +21,16 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
 #go{background:var(--ok)}
 .pos{color:var(--up)}.neg{color:var(--dn)}
 #log{max-height:200px;overflow:auto;font-size:12px;font-variant-numeric:tabular-nums}
+.dg{display:inline-block;min-width:21px;text-align:center;margin:1px;padding:2px 0;border-radius:4px;background:#0b0f17;border:1px solid var(--line);font-variant-numeric:tabular-nums;font-weight:700}
+.dg.win{background:#12301f;border-color:#1f5c39;color:#3fe08f}
+.dg.last{outline:2px solid var(--up)}
+table.tg{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+table.tg th,table.tg td{text-align:left;padding:3px 4px;border-bottom:1px solid var(--line)}
+table.tg th{color:var(--mu);font-weight:600}
 </style>
 </head>
 <body>
-<h1>Deriv Tick Scalper</h1>
+<h1>Deriv Over/Under Auto</h1>
 <div class="tag" id="tag"></div>
 
 <div class="card">
@@ -33,12 +39,8 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
     <div class="grid">
       <div><label>App ID (from developers.deriv.com – PAT app)</label><input id="app" autocomplete="off" placeholder="new App ID"></div>
       <div style="grid-column:span 2"><label>API token (PAT, trade scope)</label><input id="pat" type="password" autocomplete="off" placeholder="paste token"></div>
-      <div><label>Stake (USD)</label><input id="stake" type="number" value="5"></div>
-      <div><label>Multiplier</label><input id="mult" type="number" value="100"></div>
-      <div><label>Take profit (USD)</label><input id="dtp" type="number" step="0.1" value="0.5"></div>
-      <div><label>Stop loss (USD)</label><input id="dsl" type="number" step="0.1" value="1.5"></div>
     </div>
-    <div class="mu" id="cost" style="margin-top:6px">Symbol, max positions, loss limit, lookback, cooldown, filter, breakeven and loss-streak come from the settings below. Commission appears here after the first quote.</div>
+    <div class="mu" id="cost" style="margin-top:6px">Targets, tick duration and stake are in the settings below. Each trade shows the live payout from Deriv here after the first quote.</div>
     <div class="row"><button id="closeAll">Close all Deriv trades</button></div>
   </div>
 </div>
@@ -59,28 +61,33 @@ button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:
     <div><label>Win rate</label><b id="wr">--</b></div>
     <div><label>Net P/L</label><b id="net">0.00</b></div>
     <div><label>Max drawdown</label><b id="dd">0.00</b></div>
-    <div><label>Spread paid</label><b id="sp">0.00</b></div>
+    <div><label>Staked</label><b id="sp">0.00</b></div>
   </div>
+</div>
+
+<div class="card">
+  <div class="row"><span class="mu">Last digits (newest on the right)</span><span class="mu" id="digNow">digit --</span></div>
+  <div id="digStrip" style="margin:4px 0 8px"><span class="mu">waiting for ticks…</span></div>
+  <table class="tg" id="tg"></table>
   <div class="mu" id="be" style="margin-top:8px"></div>
 </div>
 
 <div class="card">
   <div class="grid">
-    <div><label>Symbol (type or pick)</label><input id="sym" list="symlist" value="cryBTCUSD" autocomplete="off" spellcheck="false"></div>
-    <div><label>Price source (paper)</label><select id="src"><option value="live">Deriv public feed (ticks)</option><option value="test">Random test prices</option></select></div>
-    <div><label>Lot (paper)</label><input id="lot" type="number" step="0.01" value="0.40"></div>
-    <div><label>Spread ($ price, fallback only)</label><input id="spread" type="number" step="0.1" value="1.5"></div>
-    <div><label>Take profit ($ price, paper)</label><input id="tp" type="number" value="8"></div>
-    <div><label>Stop loss (0 = none, paper)</label><input id="sl" type="number" value="24"></div>
-    <div><label>Max positions</label><input id="max" type="number" value="2"></div>
+    <div><label>Symbol (type or pick)</label><input id="sym" list="symlist" value="1HZ10V" autocomplete="off" spellcheck="false"></div>
+    <div><label>Price source (paper)</label><select id="src"><option value="live">Deriv public feed (ticks)</option><option value="test">Random test digits</option></select></div>
+    <div><label>Side</label><select id="side"><option value="over">Over</option><option value="under">Under</option></select></div>
+    <div><label>Targets (e.g. 7,8)</label><input id="targets" value="7,8" autocomplete="off" spellcheck="false"></div>
+    <div><label>Duration (ticks)</label><input id="dur" type="number" min="1" max="10" step="1" value="1"></div>
+    <div><label>Stake (USD)</label><input id="stake" type="number" step="0.1" value="2"></div>
+    <div><label>Max open</label><input id="max" type="number" value="1"></div>
     <div><label>Loss limit (USD)</label><input id="lim" type="number" value="50"></div>
-    <div><label>Start balance (paper)</label><input id="start" type="number" value="13500"></div>
-    <div><label>Direction</label><select id="dir"><option value="mom">Momentum</option><option value="buy">Buy only</option><option value="sell">Sell only</option></select></div>
-    <div><label>Lookback (ticks)</label><input id="look" type="number" value="5"></div>
-    <div><label>Cooldown (seconds)</label><input id="cd" type="number" step="0.5" value="5"></div>
-    <div><label>Min move (× tick σ, 0 = off)</label><input id="k" type="number" step="0.1" value="0"></div>
-    <div><label>Breakeven arm (USD, 0 = off)</label><input id="beArm" type="number" step="0.1" value="0"></div>
+    <div><label>Profit target (USD, 0 = off)</label><input id="tpSess" type="number" step="0.1" value="0"></div>
+    <div><label>Cooldown (seconds)</label><input id="cd" type="number" step="0.5" value="0"></div>
+    <div><label>Target pick</label><select id="pick"><option value="rotate">Rotate through targets</option><option value="hot">Hottest (recent hits vs chance)</option><option value="first">First target only</option></select></div>
+    <div><label>Hit-rate window (ticks)</label><input id="statN" type="number" value="100"></div>
     <div><label>Stop after N losses (0 = off)</label><input id="cl" type="number" value="0"></div>
+    <div><label>Start balance (paper)</label><input id="start" type="number" value="10000"></div>
   </div>
 </div>
 <datalist id="symlist"></datalist>
@@ -107,104 +114,151 @@ const SYMS=[
 ];
 $('symlist').innerHTML=SYMS.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('');
 
-let S,cfg,ws=null,timer=null,watch=null,recon=null,running=false,lastTick=0,testPx=85000;
+/* 1-tick Over/Under payout multiples observed live on Deriv's public proposal endpoint (1HZ10V, stake 2).
+   Paper uses the live quote from Deriv as soon as it arrives; this table is only the fallback. */
+const PAY_OVER={0:1.085,1:1.215,2:1.385,3:1.61,4:1.915,5:2.37,6:3.105,7:4.505,8:8.195};
+const PAY_UNDER={1:8.195,2:4.505,3:3.105,4:2.37,5:1.915,6:1.61,7:1.385,8:1.215,9:1.085};
+function baseMult(side,b){ return side==='over'?(PAY_OVER[b]||1):(PAY_UNDER[b]||1); }
+function winProb(side,b){ return side==='over'?(9-b)/10:b/10; }
+function winsDigit(d,side,b){ return side==='over'?d>b:d<b; }
+function digitOf(q,pip){ const p=+pip>0?+pip:0.01; const d=Math.max(0,Math.round(-Math.log(p)/Math.LN10)); return +Math.abs(+q).toFixed(d).slice(-1); }
+function parseTargets(str,side){
+  const seen={},out=[];
+  String(str||'').split(/[\s,;]+/).forEach(x=>{ if(x==='')return; const n=+x; if(!isFinite(n)||n!==Math.floor(n))return; if(side==='over'?(n<0||n>8):(n<1||n>9))return; if(seen[n])return; seen[n]=1; out.push(n); });
+  return out;
+}
+function hitRate(digits,side,b,n){
+  const a=digits.slice(-n); let h=0; for(const d of a) if(winsDigit(d,side,b)) h++;
+  return {hits:h,total:a.length,rate:a.length?h/a.length:0};
+}
+function pickBarrier(c,digits,rot){
+  const ts=c.targets; if(ts.length<=1)return ts[0];
+  if(c.pick==='first')return ts[0];
+  if(c.pick==='hot'&&digits.length>=10){
+    const n=Math.min(c.statN,digits.length); let best=ts[0],bh=-1;
+    for(const b of ts){ const r=hitRate(digits,c.side,b,n); const hot=r.rate/(winProb(c.side,b)||1); if(hot>bh+1e-12){bh=hot;best=b} }
+    return best;
+  }
+  return ts[rot%ts.length];
+}
+const fm=v=>(+v||0).toFixed(2);
+const fmx=m=>String(Math.round(m*1000)/1000);
+const fmtPrice=q=>(+q).toFixed(5).replace(/0+$/,'').replace(/\.$/,'');
+const col=(el,v)=>el.className=(el.id==='float'?'big ':'')+(v>0?'pos':v<0?'neg':'');
+
+let S,cfg,ws=null,timer=null,watch=null,recon=null,running=false,lastTick=0,testPx=1000,quoteSeq=1000;
 
 function fresh(){
   const start=num('start');
-  return {start,bal:start,open:[],hist:[],mids:[],wins:0,losses:0,closs:0,peak:start,dd:0,spread:0,lastOpen:0,bid:0,ask:0};
+  return {start,bal:start,open:[],hist:[],digits:[],wins:0,losses:0,closs:0,staked:0,peak:start,dd:0,lastOpen:0,quote:null,lastDigit:null,rot:0,px:{},qwait:{},qAt:0,done:false};
 }
 function readCfg(){
-  return {sym:$('sym').value.trim(),lot:num('lot'),spread:num('spread'),tp:num('tp'),sl:num('sl'),max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,
-          look:Math.max(2,Math.floor(num('look'))||5),cd:num('cd'),k:num('k'),be:num('beArm'),cl:Math.floor(num('cl'))};
+  const side=$('side').value==='under'?'under':'over';
+  return {sym:$('sym').value.trim(),side:side,targets:parseTargets($('targets').value,side),dur:Math.max(1,Math.floor(num('dur'))||1),
+    stake:num('stake'),tpSess:num('tpSess'),lim:num('lim'),max:Math.floor(num('max')),cd:num('cd'),pick:$('pick').value,
+    statN:Math.max(10,Math.floor(num('statN'))||100),cl:Math.floor(num('cl')),start:num('start')};
 }
-const pnl=p=>(p.side==='buy'?S.bid-p.entry:p.entry-S.ask)*cfg.lot;
-const floating=()=>S.open.reduce((a,p)=>a+pnl(p),0);
-
-function sigOf(t,c){
-  const first=t[0],last=t[t.length-1],d=last-first;
-  let sd=0; for(let i=1;i<t.length;i++){const x=t[i]-t[i-1];sd+=x*x}
-  sd=Math.sqrt(sd/Math.max(1,t.length-1));
-  const side=c.dir==='mom'?(last>=first?'buy':'sell'):c.dir;
-  let ok=true;
-  if(c.k>0){ if(sd>0)ok=Math.abs(d)>=c.k*sd; else ok=d!==0; }
-  return {side,ok};
+function closePaper(c,win){
+  const v=win?+(c.stake*c.mult-c.stake).toFixed(2):-c.stake;
+  S.bal=+(S.bal+v).toFixed(2); S.staked=+(S.staked+c.stake).toFixed(2);
+  if(win){S.wins++;S.closs=0}else{S.losses++;S.closs++}
+  S.hist.unshift({side:c.side,barrier:c.barrier,stake:c.stake,profit:v,mult:c.mult,win:win});
+  S.open.splice(S.open.indexOf(c),1);
 }
-
-function close(p,why){
-  const v=pnl(p);
-  S.bal+=v; if(v>0){S.wins++;S.closs=0}else{S.losses++;S.closs++}
-  S.hist.unshift({side:p.side,entry:p.entry,exit:p.side==='buy'?S.bid:S.ask,v,why});
-  S.open.splice(S.open.indexOf(p),1);
+function openPaper(now){
+  const b=pickBarrier(cfg,S.digits,S.rot++);
+  const px=S.px[cfg.side+'_'+b];
+  const mult=px&&px.mult>1?px.mult:baseMult(cfg.side,b);
+  S.open.push({side:cfg.side,barrier:b,left:cfg.dur,stake:cfg.stake,mult:mult});
+  S.lastOpen=now;
 }
-
-function onPrice(mid,now,bid,ask){
-  lastTick=now;
-  if(bid>0&&ask>=bid){S.bid=bid;S.ask=ask}else{S.bid=mid-cfg.spread/2;S.ask=mid+cfg.spread/2}
-  S.mids.push(mid); if(S.mids.length>cfg.look)S.mids.shift();
-  for(const p of [...S.open]){
-    const move=p.side==='buy'?S.bid-p.entry:p.entry-S.ask;
-    if(move>=cfg.tp)close(p,'TP');
-    else if(cfg.sl>0&&move<=-cfg.sl)close(p,'SL');
-    else if(cfg.be>0){
-      const v=pnl(p);
-      if(!p.armed&&v>=cfg.be)p.armed=true;
-      else if(p.armed&&v<=0.1)close(p,'BE');
-    }
+function onTick(q,digit,now){
+  lastTick=now; S.quote=q; S.lastDigit=digit;
+  S.digits.push(digit); if(S.digits.length>600)S.digits.shift();
+  for(const c of [...S.open]){
+    c.left--;
+    if(c.left<=0)closePaper(c,winsDigit(digit,c.side,c.barrier));
   }
-  const eq=S.bal+floating();
-  S.peak=Math.max(S.peak,eq); S.dd=Math.max(S.dd,S.peak-eq);
-  if(cfg.lim>0&&S.start-eq>=cfg.lim){
-    [...S.open].forEach(p=>close(p,'LIMIT'));
-    stop('Loss limit hit. Stopped.');
-  } else if(cfg.cl>0&&S.closs>=cfg.cl){
-    [...S.open].forEach(p=>close(p,'STREAK'));
-    stop('Stopped after '+S.closs+' losses in a row.');
-  } else if(S.open.length<cfg.max&&S.mids.length>=cfg.look&&now-S.lastOpen>=cfg.cd*1000){
-    const g=sigOf(S.mids,cfg);
-    if(g.ok){
-      S.open.push({side:g.side,entry:g.side==='buy'?S.ask:S.bid});
-      S.spread+=(S.ask-S.bid)*cfg.lot; S.lastOpen=now;
-    }
+  S.peak=Math.max(S.peak,S.bal); S.dd=Math.max(S.dd,S.peak-S.bal);
+  if(S.open.length===0){
+    if(cfg.lim>0&&S.start-S.bal>=cfg.lim)return stop('Loss limit hit. Stopped.');
+    if(cfg.tpSess>0&&S.bal-S.start>=cfg.tpSess){S.done=true;return stop('Profit target hit: +'+fm(S.bal-S.start)+' USD. Stopped.');}
+    if(cfg.cl>0&&S.closs>=cfg.cl)return stop('Stopped after '+S.closs+' losses in a row.');
   }
+  if(S.open.length<cfg.max&&S.digits.length>=5&&now-S.lastOpen>=cfg.cd*1000)openPaper(now);
 }
 
-const f=v=>v.toFixed(2);
-const col=(el,v)=>el.className=(el.id==='float'?'big ':'')+(v>0?'pos':v<0?'neg':'');
+function renderDigits(digits,side,targets){
+  $('digNow').textContent=digits.length?('last digit '+digits[digits.length-1]):'digit --';
+  const last=digits.slice(-30);
+  const hi=targets.length?targets[0]:null;
+  $('digStrip').innerHTML=last.map((d,i)=>`<span class="dg ${hi!==null&&winsDigit(d,side,hi)?'win':''} ${i===last.length-1?'last':''}">${d}</span>`).join('')||'<span class="mu">waiting for ticks…</span>';
+}
+function renderTargets(side,targets,digits,quotes,statN){
+  if(!targets.length){$('tg').innerHTML='';$('be').textContent='';return}
+  const n=Math.min(statN,digits.length);
+  let html='<tr><th>Target</th><th>Last '+statN+' ticks</th><th>Payout</th><th>Break-even</th><th>True chance</th><th>House edge</th></tr>';
+  const parts=[];
+  for(const b of targets){
+    const q=quotes[side+'_'+b];
+    const live=!!(q&&q.mult>1);
+    const mult=live?q.mult:baseMult(side,b);
+    const p=winProb(side,b);
+    const h=hitRate(digits,side,b,n);
+    html+='<tr><td><b>'+(side==='over'?'Over ':'Under ')+b+'</b></td><td>'+(n?h.hits+'/'+n+' ('+(100*h.rate).toFixed(1)+'%)':'--')+'</td><td>'+fmx(mult)+'×'+(live?'':'*')+'</td><td>'+(100/mult).toFixed(1)+'%</td><td>'+(100*p).toFixed(0)+'%</td><td>'+((1-mult*p)*100).toFixed(1)+'%</td></tr>';
+    parts.push((side==='over'?'Over ':'Under ')+b+' wins '+(100*p).toFixed(0)+'% of ticks and pays '+fmx(mult)+'× (needs '+(100/mult).toFixed(1)+'% to break even, house edge '+((1-mult*p)*100).toFixed(1)+'%)');
+  }
+  $('tg').innerHTML=html;
+  $('be').textContent=parts.join(' · ')+'. Last digits are random, so no filter changes these odds; * = fallback payout until Deriv quote arrives. Never risk money you cannot afford to lose.';
+}
+
 function render(){
-  const fl=floating(),net=S.bal-S.start,n=S.wins+S.losses;
-  $('float').textContent=f(fl)+' USD'; col($('float'),fl);
-  $('bal').textContent=f(S.bal); $('eq').textContent=f(S.bal+fl);
-  $('quote').textContent=S.bid?'Bid '+f(S.bid)+'  Ask '+f(S.ask):'--';
+  const net=+(S.bal-S.start).toFixed(2),n=S.wins+S.losses;
+  $('float').textContent=fm(net)+' USD'; col($('float'),net);
+  $('bal').textContent=fm(S.bal); $('eq').textContent=fm(S.bal);
+  $('quote').textContent=S.lastDigit!==null?cfg.sym+' '+fmtPrice(S.quote)+' · digit '+S.lastDigit:'--';
   $('n').textContent=n; $('wl').textContent=S.wins+' / '+S.losses;
   $('wr').textContent=n?(100*S.wins/n).toFixed(1)+'%':'--';
-  $('net').textContent=f(net); col($('net'),net);
-  $('dd').textContent=f(S.dd); $('sp').textContent=f(S.spread);
-  const c=readCfg();
-  $('be').textContent=c.sl>0?'Win rate needed to break even: about '+(100*c.sl/(c.sl+c.tp)).toFixed(1)+'%':'No stop loss: the win rate will look high while losing trades stay open. Watch equity, not balance.';
-  $('open').innerHTML=S.open.map(p=>{const v=pnl(p);return `<div class="row"><span>${p.side.toUpperCase()} ${cfg.lot} <span class="mu">${f(p.entry)} → ${f(p.side==='buy'?S.bid:S.ask)}${p.armed?' · BE armed':''}</span></span><b class="${v>0?'pos':'neg'}">${f(v)}</b></div>`}).join('')||'<div class="mu">None</div>';
-  $('log').innerHTML=S.hist.slice(0,100).map(t=>`<div class="row"><span>${t.side.toUpperCase()} ${f(t.entry)} → ${f(t.exit)} <span class="mu">${t.why}</span></span><b class="${t.v>0?'pos':'neg'}">${f(t.v)}</b></div>`).join('');
+  $('net').textContent=fm(net); col($('net'),net);
+  $('dd').textContent=fm(S.dd); $('sp').textContent=fm(S.staked);
+  $('open').innerHTML=S.open.map(p=>`<div class="row"><span>${(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">stake ${fm(p.stake)} · ${fmx(p.mult)}× · ${p.left} tick${p.left>1?'s':''} left</span></span><b class="mu">…</b></div>`).join('')||'<div class="mu">None</div>';
+  $('log').innerHTML=S.hist.slice(0,100).map(t=>`<div class="row"><span>${(t.side==='over'?'OVER ':'UNDER ')+t.barrier} <span class="mu">${fmx(t.mult)}×</span></span><b class="${t.profit>0?'pos':'neg'}">${fm(t.profit)}</b></div>`).join('');
+  renderDigits(S.digits,cfg.side,cfg.targets);
+  renderTargets(cfg.side,cfg.targets,S.digits,S.px,cfg.statN);
 }
 
+function reqQuote(sock,b){
+  const id=quoteSeq++; S.qwait[id]=cfg.side+'_'+b;
+  sock.send(JSON.stringify({proposal:1,amount:cfg.stake,basis:'stake',contract_type:cfg.side==='over'?'DIGITOVER':'DIGITUNDER',currency:'USD',
+    underlying_symbol:cfg.sym,barrier:String(b),duration:cfg.dur,duration_unit:'t',req_id:id}));
+}
 function connect(){
   let sock;
   try{sock=new WebSocket(PUB)}
-  catch(err){stop('Feed blocked here. Open the file in Chrome or Safari, or pick test prices.');return}
+  catch(err){stop('Feed blocked here. Open the file in Chrome or Safari, or pick test digits.');return}
   ws=sock;
   let opened=false;
   sock.onopen=()=>{
     if(sock!==ws)return;
-    opened=true;
+    opened=true; S.qAt=0;
     sock.send(JSON.stringify({ticks:cfg.sym,subscribe:1,req_id:1}));
     $('status').textContent='Connected to Deriv, waiting for '+cfg.sym+' ticks';
   };
   sock.onmessage=e=>{
     if(!running||sock!==ws)return;
     let m; try{m=JSON.parse(e.data)}catch(_){return}
-    if(m.error){$('status').textContent='Deriv: '+(m.error.message||m.error.code);return}
-    if(!m.tick)return;
+    if(m.proposal&&S.qwait[m.req_id]){
+      const k=S.qwait[m.req_id]; delete S.qwait[m.req_id];
+      const ask=+m.proposal.ask_price, pay=+m.proposal.payout;
+      if(ask>0&&pay>0)S.px[k]={mult:pay/ask,payout:pay,ask:ask,at:Date.now()};
+      return;
+    }
+    if(m.error){ if(S.qwait[m.req_id]){delete S.qwait[m.req_id];return} $('status').textContent='Deriv: '+(m.error.message||m.error.code); return; }
+    if(!m.tick||m.tick.symbol!==cfg.sym)return;
     const now=Date.now(),t=m.tick;
     $('status').textContent='Running on Deriv '+t.symbol+' ticks';
-    onPrice(+t.quote,now,+t.bid,+t.ask); render();
+    if(now-S.qAt>5000){ S.qAt=now; for(const b of cfg.targets)reqQuote(sock,b); }
+    onTick(+t.quote,digitOf(t.quote,t.pip_size),now); render();
   };
   sock.onclose=()=>{
     if(!running||sock!==ws)return;
@@ -217,17 +271,19 @@ function setLocked(v){document.querySelectorAll('input,select').forEach(e=>e.dis
 function start(){
   cfg=readCfg();
   if(!cfg.sym){$('status').textContent='Type or pick a symbol';return}
-  if(!cfg.lot||!cfg.tp||!cfg.max){$('status').textContent='Lot, take profit and max positions must be above 0';return}
-  running=true; setLocked(true); $('go').textContent='Stop'; S.mids=[]; lastTick=Date.now();
+  if(!cfg.targets.length){$('status').textContent=cfg.side==='over'?'Over targets must be digits 0-8 (e.g. 7,8)':'Under targets must be digits 1-9 (e.g. 1,2)';return}
+  if(cfg.dur<1||cfg.dur>10){$('status').textContent='Duration in ticks must be 1-10';return}
+  if(!(cfg.stake>0&&cfg.max>0)){$('status').textContent='Stake and max open must be above 0';return}
+  running=true; setLocked(true); $('go').textContent='Stop'; S.digits=[]; S.rot=0; S.qAt=0; S.px={}; S.qwait={}; S.closs=0; lastTick=Date.now();
   if($('src').value==='live'){
     $('status').textContent='Connecting to Deriv '+cfg.sym;
     connect();
-    watch=setInterval(()=>{if(Date.now()-lastTick>15000)$('status').textContent='No '+cfg.sym+' prices arriving. Check the symbol, or open this file in Chrome or Safari.'},2000);
+    watch=setInterval(()=>{if(Date.now()-lastTick>15000)$('status').textContent='No '+cfg.sym+' ticks arriving. Check the symbol, or open this file in Chrome or Safari.'},2000);
   } else {
-    $('status').textContent='Running on RANDOM test prices';
+    $('status').textContent='Running on RANDOM test digits';
     testPx=/^cry/.test(cfg.sym)?85000:1000;
     let t=Date.now();
-    timer=setInterval(()=>{if(!running)return;t+=250;testPx+=(Math.random()-.5)*testPx*0.00007;onPrice(testPx,t);render()},100);
+    timer=setInterval(()=>{if(!running)return;t+=800;testPx+=(Math.random()-.5)*2;onTick(+testPx.toFixed(2),Math.floor(Math.random()*10),t);render()},800);
   }
 }
 function stop(msg){
@@ -261,15 +317,16 @@ function ask(msg){
 async function dStart(){
   const mode=$('mode').value;
   if(D&&D.open.size){
-    if(D.halted){halt();return say('Loss limit or loss streak hit. Close the open trades first.')}
-    D.cfg={...dCfg(),sym:D.cfg.sym}; D.run=true; D.fails=0; lockD(true); say('Running on '+mode.toUpperCase()); return;
+    if(D.halted){halt();return say('Stop was triggered. Close the open trades first.')}
+    D.cfg={...dCfg(),sym:D.cfg.sym}; D.run=true; D.fails=0; D.closs=0; lockD(true); say('Running on '+mode.toUpperCase()); return;
   }
   if(D)dDrop();
   const cfg=dCfg();
   if(!cfg.sym)return say('Type or pick a symbol');
+  if(!cfg.targets.length)return say(cfg.side==='over'?'Over targets must be digits 0-8 (e.g. 7,8)':'Under targets must be digits 1-9 (e.g. 1,2)');
+  if(cfg.dur<1||cfg.dur>10)return say('Duration in ticks must be 1-10');
   if(!$('app').value.trim()||!$('pat').value.trim())return say('Enter your Deriv App ID and API token');
-  if(!(cfg.stake>0&&cfg.mult>0&&cfg.tp>0&&cfg.sl>0&&cfg.max>0&&cfg.lim>0))return say('Stake, multiplier, TP, SL, max positions and loss limit must all be above 0');
-  if(cfg.sl>cfg.stake)return say('Stop loss cannot be more than the stake');
+  if(!(cfg.stake>0&&cfg.max>0&&cfg.lim>0))return say('Stake, max open and loss limit must all be above 0');
   if(mode==='real'&&prompt('REAL MONEY. Losses are real. Type LIVE to continue.')!=='LIVE')return say('Live mode cancelled');
   lockD(true); say('Logging in');
   try{
@@ -279,19 +336,20 @@ async function dStart(){
     const url=(await rest('/accounts/'+encodeURIComponent(acc.account_id)+'/otp','POST')).data.url;
     if(!url.includes('/ws/'+mode))throw new Error('Deriv returned the wrong account type');
     const sock=new WebSocket(url);
-    D={ws:sock,mode,cfg,id:acc.account_id,cur:acc.currency,bal:+acc.balance,req:0,wait:{},open:new Map(),hist:[],ticks:[],
-       run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,comm:0,wins:0,losses:0,closs:0,last:0,fails:0,ping:null};
+    D={ws:sock,mode,cfg,id:acc.account_id,cur:acc.currency,bal:+acc.balance,req:0,wait:{},open:new Map(),hist:[],
+       run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,staked:0,wins:0,losses:0,closs:0,last:0,fails:0,ping:null,
+       digits:[],quote:null,lastDigit:null,rot:0,quotes:{}};
     await new Promise((res,rej)=>{sock.onopen=res;sock.onerror=()=>rej(new Error('WebSocket failed'))});
     sock.onmessage=e=>dMsg(sock,JSON.parse(e.data));
     sock.onclose=()=>{
       if(!D||D.ws!==sock)return;
       clearInterval(D.ping); const n=D.open.size; D=null; running=false; lockD(false); $('go').textContent='Start';
-      say('Disconnected. '+(n?n+' trade(s) may still be open with their TP/SL. ':'')+'Check your Deriv account before restarting.');
+      say('Disconnected. '+(n?n+' trade(s) may still be open until they expire. ':'')+'Check your Deriv account before restarting.');
     };
     D.ping=setInterval(()=>sock.readyState===1&&sock.send('{"ping":1}'),30000);
     const port=await ask({portfolio:1});
-    const old=(port.portfolio?.contracts||[]).filter(c=>String(c.contract_type).startsWith('MULT')&&(c.underlying_symbol||c.symbol)===cfg.sym);
-    if(old.length)throw new Error(old.length+' '+cfg.sym+' trade(s) already open. Close them in Deriv first.');
+    const old=(port.portfolio?.contracts||[]).filter(c=>(c.underlying_symbol||c.symbol)===cfg.sym);
+    if(old.length)throw new Error(old.length+' open trade(s) on '+cfg.sym+' already. Close them in Deriv first.');
     await ask({balance:1,subscribe:1});
     await ask({ticks:cfg.sym,subscribe:1});
     D.run=true; say('Running on '+mode.toUpperCase()+' '+D.id);
@@ -301,9 +359,10 @@ async function dStart(){
   }
 }
 function dCfg(){
-  return {sym:$('sym').value.trim(),stake:num('stake'),mult:num('mult'),tp:num('dtp'),sl:num('dsl'),
-          max:Math.floor(num('max')),lim:num('lim'),dir:$('dir').value,
-          look:Math.max(2,Math.floor(num('look'))||5),cd:num('cd'),k:num('k'),be:num('beArm'),cl:Math.floor(num('cl'))};
+  const side=$('side').value==='under'?'under':'over';
+  return {sym:$('sym').value.trim(),side:side,targets:parseTargets($('targets').value,side),dur:Math.max(1,Math.floor(num('dur'))||1),
+    stake:num('stake'),tpSess:num('tpSess'),lim:num('lim'),max:Math.floor(num('max')),cd:num('cd'),pick:$('pick').value,
+    statN:Math.max(10,Math.floor(num('statN'))||100),cl:Math.floor(num('cl'))};
 }
 function dDrop(){
   if(D){clearInterval(D.ping);D.ws.onclose=null;D.ws.close();D=null}
@@ -318,63 +377,69 @@ function dMsg(sock,m){
   if(w){clearTimeout(w.t);delete D.wait[m.req_id];m.error?w.rej(new Error(m.error.message)):w.res(m)}
   if(m.error){if(!w)say('Deriv: '+m.error.message);return}
   if(m.balance)D.bal=+m.balance.balance;
-  if(m.tick&&m.tick.symbol===D.cfg.sym)dTick(+m.tick.quote);
+  if(m.tick&&m.tick.symbol===D.cfg.sym)dTick(m.tick);
   if(m.proposal_open_contract)dUpdate(m.proposal_open_contract);
   dRender();
 }
 function dUpdate(c){
   const p=D.open.get(c.contract_id); if(!p)return;
-  p.profit=+c.profit||0; p.spot=c.current_spot; p.entry=c.entry_spot??p.entry;
+  p.profit=+c.profit||0; p.spot=c.current_spot;
   if(c.is_sold){
-    D.open.delete(c.contract_id); D.pnl+=p.profit; if(p.profit>0){D.wins++;D.closs=0}else{D.losses++;D.closs++}
+    D.open.delete(c.contract_id); D.pnl=+(D.pnl+p.profit).toFixed(2);
+    if(p.profit>0){D.wins++;D.closs=0}else{D.losses++;D.closs++}
     D.hist.unshift(p);
-  } else if(D.cfg.be>0&&!p.closing){
-    if(!p.armed&&p.profit>=D.cfg.be)p.armed=true;
-    else if(p.armed&&p.profit<=0.1){p.closing=true;ask({sell:c.contract_id,price:0}).catch(e=>{p.closing=false;say('Breakeven close failed: '+e.message)})}
   }
   dRisk();
 }
 const dFloat=()=>[...D.open.values()].reduce((a,p)=>a+p.profit,0);
 function dRisk(){
-  const total=D.pnl+dFloat();
+  const total=+(D.pnl+dFloat()).toFixed(2);
   D.peak=Math.max(D.peak,total); D.dd=Math.max(D.dd,D.peak-total);
-  if(!D.halted&&total<=-D.cfg.lim){
+  if(D.halted)return;
+  if(D.cfg.lim>0&&total<=-D.cfg.lim){
     D.halted=true; D.run=false; running=false; $('go').textContent='Start';
     say('Loss limit hit. Closing trades.'); dCloseAll();
-  } else if(!D.halted&&D.cfg.cl>0&&D.closs>=D.cfg.cl){
+  } else if(D.cfg.cl>0&&D.closs>=D.cfg.cl){
     D.halted=true; D.run=false; running=false; $('go').textContent='Start';
     say('Stopped after '+D.closs+' losses in a row. Closing trades.'); dCloseAll();
+  } else if(D.cfg.tpSess>0&&total>=D.cfg.tpSess&&D.open.size===0){
+    D.halted=true; D.run=false; running=false; $('go').textContent='Start';
+    say('Profit target hit: +'+fm(total)+' '+D.cur+'. Stopped.');
   }
 }
 function dCloseAll(){
   if(!D)return;
   for(const id of D.open.keys())ask({sell:id,price:0}).catch(e=>say('CLOSE FAILED, check Deriv: '+e.message));
 }
-function dTick(q){
-  D.ticks.push(q); if(D.ticks.length>D.cfg.look)D.ticks.shift();
-  if(!D.run||D.busy||D.ticks.length<D.cfg.look||D.open.size>=D.cfg.max||Date.now()-D.last<D.cfg.cd*1000)return;
-  if(!sigOf(D.ticks,D.cfg).ok)return;
+function dTick(t){
+  const q=+t.quote, dg=digitOf(q,t.pip_size);
+  D.quote=q; D.lastDigit=dg;
+  D.digits.push(dg); if(D.digits.length>600)D.digits.shift();
+  if(!D.run||D.busy||D.open.size>=D.cfg.max||Date.now()-D.last<D.cfg.cd*1000||D.digits.length<5)return;
   dEnter(q);
 }
 async function dEnter(q){
   const d=D,c=d.cfg; d.busy=true; d.last=Date.now();
-  const side=c.dir==='mom'?(q>=d.ticks[0]?'buy':'sell'):c.dir;
+  const barrier=pickBarrier(c,d.digits,d.rot++);
+  const key=c.side+'_'+barrier;
   try{
-    const pr=(await ask({proposal:1,amount:c.stake,basis:'stake',contract_type:side==='buy'?'MULTUP':'MULTDOWN',currency:d.cur,
-      multiplier:c.mult,underlying_symbol:c.sym,limit_order:{take_profit:c.tp,stop_loss:c.sl}})).proposal;
-    const comm=+pr.commission, size=c.stake*c.mult, spot=+pr.spot||q;
-    if(Number.isFinite(comm)){
-      $('cost').textContent='Commission '+comm.toFixed(2)+' per trade. Price must move about '+((c.tp+comm)/size*spot).toFixed(0)+
-        ' for TP and '+(Math.max(0,c.sl-comm)/size*spot).toFixed(0)+' against you for SL.';
-      if(comm>=c.sl){d.run=false;halt();say('Stop loss is not above the commission. Raise it.');return}
-    }
+    const pr=(await ask({proposal:1,amount:c.stake,basis:'stake',contract_type:c.side==='over'?'DIGITOVER':'DIGITUNDER',currency:d.cur,
+      underlying_symbol:c.sym,barrier:String(barrier),duration:c.dur,duration_unit:'t'})).proposal;
+    const askP=+pr.ask_price, pay=+pr.payout, spot=+pr.spot||q;
+    const mult=askP>0&&pay>0?pay/askP:baseMult(c.side,barrier);
+    if(askP>0&&pay>0)d.quotes[key]={mult:mult,payout:pay,ask:askP};
+    const p=winProb(c.side,barrier);
+    $('cost').textContent=(c.side==='over'?'Over ':'Under ')+barrier+' · '+c.dur+' tick'+(c.dur>1?'s':'')+' · stake '+fm(askP)+' → payout '+fm(pay)+' ('+fmx(mult)+'×) · break-even '+(100/mult).toFixed(1)+'% vs true '+(100*p).toFixed(0)+'% (house edge '+((1-mult*p)*100).toFixed(1)+'%)';
+    if(!(pay>askP)){d.run=false;halt();say('Payout does not cover the stake. Stopped.');return}
     if(D!==d||!d.run)return;
-    const b=(await ask({buy:pr.id,price:+pr.ask_price})).buy;
-    d.fails=0; d.comm+=Number.isFinite(comm)?comm:0;
-    d.open.set(b.contract_id,{side,profit:0,entry:spot,spot});
+    const b=(await ask({buy:pr.id,price:askP})).buy;
+    d.fails=0; d.staked=+(d.staked+c.stake).toFixed(2);
+    d.open.set(b.contract_id,{side:c.side,barrier:barrier,stake:c.stake,profit:0,mult:mult,payout:pay,entry:spot,spot:spot});
     await ask({proposal_open_contract:1,contract_id:b.contract_id,subscribe:1});
   }catch(err){
     if(D!==d)return;
+    /* a 1-tick quote can expire during a slow round trip — retry on the next tick instead of counting a strike */
+    if(/expir/i.test(err.message)){ say('Quote expired before buy — retrying on the next tick.'); return; }
     say('Order problem: '+err.message);
     if(++d.fails>=3||/did not reply/.test(err.message)){d.run=false;halt();say('Stopped: '+err.message+'. Check your Deriv account.')}
   }finally{d.busy=false}
@@ -382,36 +447,36 @@ async function dEnter(q){
 function dRender(){
   if(!D)return;
   const fl=dFloat(),n=D.wins+D.losses,net=D.pnl;
-  $('float').textContent=f(fl)+' '+D.cur; col($('float'),fl);
-  $('bal').textContent=f(D.bal); $('eq').textContent=f(D.pnl+fl);
-  $('quote').textContent=D.ticks.length?D.cfg.sym+' '+D.ticks[D.ticks.length-1]:'--';
+  $('float').textContent=fm(fl)+' '+D.cur; col($('float'),fl);
+  $('bal').textContent=fm(D.bal); $('eq').textContent=fm(D.pnl+fl);
+  $('quote').textContent=D.quote!=null?D.cfg.sym+' '+fmtPrice(D.quote)+' · digit '+D.lastDigit:'--';
   $('n').textContent=n; $('wl').textContent=D.wins+' / '+D.losses;
   $('wr').textContent=n?(100*D.wins/n).toFixed(1)+'%':'--';
-  $('net').textContent=f(net); col($('net'),net); $('dd').textContent=f(D.dd); $('sp').textContent=f(D.comm);
-  $('be').textContent='Win rate needed to break even: about '+(100*D.cfg.sl/(D.cfg.sl+D.cfg.tp)).toFixed(1)+'%';
-  const line=(p,extra)=>`<div class="row"><span>${p.side.toUpperCase()} <span class="mu">${p.entry} ${extra}${p.armed?' · BE armed':''}</span></span><b class="${p.profit>0?'pos':'neg'}">${f(p.profit)}</b></div>`;
-  $('open').innerHTML=[...D.open.values()].map(p=>line(p,'→ '+p.spot)).join('')||'<div class="mu">None</div>';
-  $('log').innerHTML=D.hist.slice(0,100).map(p=>line(p,'')).join('');
+  $('net').textContent=fm(net); col($('net'),net); $('dd').textContent=fm(D.dd); $('sp').textContent=fm(D.staked);
+  $('open').innerHTML=[...D.open.values()].map(p=>`<div class="row"><span>${(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">stake ${fm(p.stake)} · ${fmx(p.mult)}×</span></span><b class="${p.profit>0?'pos':p.profit<0?'neg':''}">${fm(p.profit)}</b></div>`).join('')||'<div class="mu">None</div>';
+  $('log').innerHTML=D.hist.slice(0,100).map(p=>`<div class="row"><span>${(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">${fmx(p.mult)}×</span></span><b class="${p.profit>0?'pos':'neg'}">${fm(p.profit)}</b></div>`).join('');
+  renderDigits(D.digits,D.cfg.side,D.cfg.targets);
+  renderTargets(D.cfg.side,D.cfg.targets,D.digits,D.quotes,D.cfg.statN);
 }
 function modeChange(){
   if(D&&D.open.size){$('mode').value=D.mode;return say('Close open Deriv trades before changing mode')}
   dDrop(); reset();
   const m=$('mode').value;
   $('dbox').style.display=m==='paper'?'none':'block';
-  $('tag').textContent=m==='paper'?'PAPER: simulated on Deriv public ticks — no orders are sent.':m==='demo'?'DEMO: orders go to your Deriv demo account.':'LIVE: REAL MONEY orders go to your Deriv account.';
-  ['src','lot','spread','tp','sl','start'].forEach(id=>$(id).parentElement.style.display=m==='paper'?'':'none');
-  $('sp').previousElementSibling.textContent=m==='paper'?'Spread paid':'Commission';
+  $('tag').textContent=m==='paper'?'PAPER: simulated on Deriv public ticks and live payout quotes — no orders are sent.':m==='demo'?'DEMO: Over/Under orders go to your Deriv demo account.':'LIVE: REAL MONEY Over/Under orders go to your Deriv account.';
+  ['src','start'].forEach(id=>$(id).parentElement.style.display=m==='paper'?'':'none');
+  $('sp').previousElementSibling.textContent='Staked';
   $('eq').previousElementSibling.textContent=m==='paper'?'Equity':'Session P/L';
-  if(m!=='paper'){$('bal').textContent='--';$('eq').textContent='0.00';$('be').textContent=''}
+  if(m!=='paper'){$('bal').textContent='--';$('eq').textContent='0.00';}
 }
 
 $('go').onclick=()=>{
   if(isD()){
-    if(running){running=false;if(D)D.run=false;setLocked(false);$('go').textContent='Start';say('No new trades. Open ones keep their TP/SL.');return}
+    if(running){running=false;if(D)D.run=false;setLocked(false);$('go').textContent='Start';say('No new trades. Open ones settle on their own.');return}
     running=true;$('go').textContent='Stop';dStart();return;
   }
   if(running){stop();return}
-  if(S.start!==num('start')||S.start-S.bal>=num('lim')&&num('lim')>0)S=fresh();
+  if(S.start!==num('start')||(S.start-S.bal>=num('lim')&&num('lim')>0)||S.done)S=fresh();
   start(); render();
 };
 $('reset').onclick=()=>{
@@ -421,7 +486,7 @@ $('reset').onclick=()=>{
 };
 $('closeAll').onclick=()=>{if(D){D.run=false;halt();dCloseAll()}};
 $('mode').onchange=modeChange;
-['tp','sl'].forEach(id=>$(id).oninput=()=>{if(!running)render()});
+['side','targets','pick','statN','stake'].forEach(id=>$(id).oninput=()=>{if(!running&&!isD()){cfg=readCfg();render()}});
 $('src').onchange=reset;
 modeChange();
 </script>
