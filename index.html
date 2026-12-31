@@ -76,7 +76,7 @@ async function api(action, extra, password) {
     headers: { 'Content-Type': 'application/json', 'x-app-password': password },
     body: JSON.stringify(Object.assign({ action }, extra || {}))
   });
-  const j = await r.json().catch(() => ({ error: 'HTTP ' + r.status + ' from /api/trade on your Vercel site' }));
+  const j = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
   if (!r.ok) throw new Error(j.error || 'API error');
   return j;
 }
@@ -135,7 +135,7 @@ function renderScan() {
     const td = document.createElement('td');
     const b = document.createElement('button');
     b.textContent = 'Trade';
-    b.onclick = () => { if (!busyNow && confirm('Place an order on ' + r.i + '?')) autoTrade(r.i); };
+    b.onclick = () => { if (!busyNow) autoTrade(r.i); };
     td.appendChild(b);
     tr.appendChild(td);
     table.appendChild(tr);
@@ -208,7 +208,7 @@ $('scan').onclick = async () => {
   catch (e) { log('scan failed: ' + e.message); $('scanInfo').textContent = 'Scan failed: ' + e.message; renderScan(); }
   finally { setBusy(false); }
 };
-$('auto').onclick = () => { if (confirm('Scan and place a real order on this account?')) autoTrade(); };
+$('auto').onclick = () => autoTrade();
 
 async function run(action, extra = {}) {
   setBusy(true);
