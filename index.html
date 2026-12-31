@@ -15,7 +15,7 @@ input,button{width:100%;background:var(--bg);color:var(--tx);border:1px solid va
 button{background:#333947;font-weight:700;cursor:pointer}
 button:disabled{opacity:.5}
 #buy{background:#2f8f6b}#sell{background:#b0464c}
-#scan{background:#3d5a99}#auto{background:#8a6a1f}
+#scan{background:#3d5a99}#auto{background:#8a6a1f}#check{background:#3f4f6b}
 .hint{color:var(--mu);font-size:12px;margin-top:8px;line-height:1.45}
 .pick{font-size:13px;font-weight:700;margin-bottom:8px;line-height:1.45;word-break:break-word}
 .tblwrap{overflow-x:auto}
@@ -39,7 +39,8 @@ td button{width:auto;padding:2px 7px;font-size:11px}
   <label>Auto take profit (× 1-min ATR)</label><input id="tpAtr" type="number" step="0.1" min="0.2" value="2.5">
   <label>Minimum score (0 = any ready symbol)</label><input id="minScore" type="number" step="1" min="0" max="100" value="0">
   <div class="row"><button id="scan">Scan all symbols</button><button id="auto">Auto-trade best</button></div>
-  <div id="scanInfo" class="hint">Scan checks every instrument on your account, keeps only markets that are open right now with fresh 1-minute quotes, then ranks them by spread cost, activity and momentum. Auto-trade best scans and opens one position on the top-ranked symbol with stop loss and take profit calculated from volatility.</div>
+  <div class="row"><button id="check">Check setup</button></div>
+  <div id="scanInfo" class="hint">Scan checks every instrument on your account, keeps only markets that are open right now with fresh 1-minute quotes, then ranks them by spread cost, activity and momentum. Auto-trade best scans and opens one position on the top-ranked symbol with stop loss and take profit calculated from volatility. Check setup tests the stored Exness key and account without trading and writes the details to the Log.</div>
 </div>
 
 <div class="card">
@@ -209,6 +210,29 @@ $('scan').onclick = async () => {
   finally { setBusy(false); }
 };
 $('auto').onclick = () => autoTrade();
+
+$('check').onclick = async () => {
+  if (busyNow) return;
+  if (!$('pw').value) { log('Enter the app password first'); return; }
+  setBusy(true);
+  $('scanInfo').textContent = 'Checking setup…';
+  try {
+    const j = await api('check', {}, $('pw').value);
+    const e = j.env || {};
+    log('check env: api key ' + e.api_key_kind + ' (' + e.api_key_length + ' chars)' + (e.api_key_had_spaces ? ' [whitespace trimmed]' : '') + (e.api_key_equals_private_key ? ' [SAME AS PRIVATE KEY]' : '') + ' | private key ' + e.private_key_kind + (e.private_key_had_spaces ? ' [whitespace trimmed]' : '') + ' | account digits ' + e.account_id_digits + ' | gateway ' + e.discovery_base_url);
+    log(j.discovery && j.discovery.ok ? 'check discovery: OK, access point ' + j.discovery.host : 'check discovery: FAILED ' + JSON.stringify(j.discovery));
+    if (j.discovery && j.discovery.ok) log(j.account && j.account.ok ? 'check account: OK ' + JSON.stringify(j.account) : 'check account: FAILED ' + JSON.stringify(j.account));
+    (j.hints || []).forEach(h => log('check hint: ' + h));
+    $('scanInfo').textContent = j.ok
+      ? 'Setup OK — Exness accepted the key. Account ' + j.account.account_id + (j.account.is_demo ? ' (demo)' : ' (live)') + (j.account.currency ? ' · ' + j.account.currency : '') + '. You can press Scan all symbols.'
+      : 'Setup problem: ' + (j.error || 'see Log for details');
+  } catch (e) {
+    log('check failed: ' + e.message);
+    $('scanInfo').textContent = 'Check failed: ' + e.message;
+  } finally {
+    setBusy(false);
+  }
+};
 
 async function run(action, extra = {}) {
   setBusy(true);
