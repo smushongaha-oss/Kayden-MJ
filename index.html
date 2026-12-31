@@ -3,699 +3,229 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Deriv Over/Under Auto</title>
+<title>Exness Scalper</title>
 <style>
-:root{--bg:#0e1014;--card:#171a21;--line:#272b35;--tx:#e8eaf0;--mu:#8b92a3;--up:#4c8dff;--dn:#ff5d6c;--ok:#2fc48d}
+:root{--bg:#0e1014;--card:#171a21;--line:#272b35;--tx:#e8eaf0;--mu:#8b92a3}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;padding:12px;max-width:620px;margin:auto}
-h1{font-size:17px;margin:0}
-.tag{color:#ffc857;font-size:12px;margin:2px 0 10px}
+body{margin:auto;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif;padding:12px;max-width:760px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
-.row{display:flex;justify-content:space-between;padding:3px 0;gap:8px}
-.mu{color:var(--mu);font-size:12px}
-.big{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-label{font-size:11px;color:var(--mu);display:block}
-input,select{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px;font-size:14px}
-button{flex:1;border:0;border-radius:8px;padding:11px;font-weight:700;font-size:14px;color:#fff;background:#333947}
-#go{background:var(--ok)}
-.pos{color:var(--up)}.neg{color:var(--dn)}
-#log{max-height:200px;overflow:auto;font-size:12px;font-variant-numeric:tabular-nums}
-.dg{display:inline-block;min-width:21px;text-align:center;margin:1px;padding:2px 0;border-radius:4px;background:#0b0f17;border:1px solid var(--line);font-variant-numeric:tabular-nums;font-weight:700}
-.dg.win{background:#12301f;border-color:#1f5c39;color:#3fe08f}
-.dg.last{outline:2px solid var(--up)}
-table.tg{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
-table.tg th,table.tg td{text-align:left;padding:3px 4px;border-bottom:1px solid var(--line)}
-table.tg th{color:var(--mu);font-weight:600}
-.dsg{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:4px 0 8px}
-.ds{text-align:center;background:#0b0f17;border:1px solid var(--line);border-radius:6px;padding:4px 0}
-.ds b{display:block;font-size:15px}
-.ds span{font-size:11px;color:var(--mu);font-variant-numeric:tabular-nums}
-.ds.hot{border-color:#1f5c39;background:#12301f}.ds.hot span{color:#3fe08f}
-.ds.cold{border-color:#6b2530;background:#2b1218}.ds.cold span{color:#ff5d6c}
+.card h2{font-size:12px;margin:0 0 6px;color:var(--mu);text-transform:uppercase;letter-spacing:.05em}
+.row{display:flex;gap:8px;margin-top:8px}
+input,button{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:14px}
+button{background:#333947;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5}
+#buy{background:#2f8f6b}#sell{background:#b0464c}
+#scan{background:#3d5a99}#auto{background:#8a6a1f}
+.hint{color:var(--mu);font-size:12px;margin-top:8px;line-height:1.45}
+.pick{font-size:13px;font-weight:700;margin-bottom:8px;line-height:1.45;word-break:break-word}
+.tblwrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{padding:4px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mu);font-weight:600}
+td button{width:auto;padding:2px 7px;font-size:11px}
+.up{color:#5fd3a3}.dn{color:#f08b90}
+#log{max-height:300px;overflow:auto;font-size:12px;white-space:pre-wrap;word-break:break-all}
 </style>
 </head>
 <body>
-<h1>Deriv Over/Under Auto</h1>
-<div class="tag" id="tag"></div>
+<h1>Exness Scalper</h1>
 
 <div class="card">
-  <label>Mode</label><select id="mode"><option value="paper">Paper (no orders)</option><option value="demo">Deriv DEMO account</option><option value="real">Deriv LIVE account (real money)</option></select>
-  <div id="dbox" style="margin-top:8px">
-    <div class="grid">
-      <div><label>App ID (developers.deriv.com – PAT app)</label><input id="app" autocomplete="off" placeholder="new App ID"></div>
-      <div style="grid-column:span 2"><label>API token (PAT, trade scope)</label><input id="pat" type="password" autocomplete="off" placeholder="paste token"></div>
-    </div>
-    <div class="mu" style="margin-top:6px">To log in: pick <b>Deriv DEMO account</b> or <b>Deriv LIVE account</b> in Mode above, then create a <b>new PAT app</b> at developers.deriv.com — copy its App ID and its token (with <b>trade</b> scope) into these two boxes and press Start. Both are saved only in this browser.</div>
-    <div class="mu" id="cost" style="margin-top:6px">Targets, tick duration and stake are in the settings below. Each trade shows the live payout from Deriv here after the first quote.</div>
-    <div class="row"><button id="closeAll">Close all Deriv trades</button></div>
-  </div>
+  <h2>Account &amp; scanner</h2>
+  <label>App password</label><input id="pw" type="password" autocomplete="current-password">
+  <label>Volume (lots)</label><input id="vol" type="number" step="0.01" min="0" value="0.01">
+  <label>Auto stop loss (× 1-min ATR)</label><input id="slAtr" type="number" step="0.1" min="0.2" value="1.5">
+  <label>Auto take profit (× 1-min ATR)</label><input id="tpAtr" type="number" step="0.1" min="0.2" value="2.5">
+  <label>Minimum score (0 = any ready symbol)</label><input id="minScore" type="number" step="1" min="0" max="100" value="0">
+  <div class="row"><button id="scan">Scan all symbols</button><button id="auto">Auto-trade best</button></div>
+  <div id="scanInfo" class="hint">Scan checks every instrument on your account, keeps only markets that are open right now with fresh 1-minute quotes, then ranks them by spread cost, activity and momentum. Auto-trade best scans and opens one position on the top-ranked symbol with stop loss and take profit calculated from volatility.</div>
 </div>
 
 <div class="card">
-  <div class="row"><span class="mu" id="status">Stopped</span><span class="mu" id="quote">--</span></div>
-  <div class="big" id="float">0.00 USD</div>
-  <div class="row"><span>Balance</span><b id="bal">--</b></div>
-  <div class="row"><span>Equity</span><b id="eq">--</b></div>
-  <div class="mu" id="gate" style="margin-top:4px"></div>
-</div>
-
-<div class="card"><div class="mu">Open positions</div><div id="open"></div></div>
-
-<div class="card">
-  <div class="grid">
-    <div><label>Trades</label><b id="n">0</b></div>
-    <div><label>Wins / losses</label><b id="wl">0 / 0</b></div>
-    <div><label>Win rate</label><b id="wr">--</b></div>
-    <div><label>Net P/L</label><b id="net">0.00</b></div>
-    <div><label>Max drawdown</label><b id="dd">0.00</b></div>
-    <div><label>Staked</label><b id="sp">0.00</b></div>
-    <div><label>Skipped (stats filter)</label><b id="skip">0</b></div>
-  </div>
+  <h2>Scan result</h2>
+  <div id="pick" class="pick">No scan yet.</div>
+  <div id="scanTable" class="tblwrap"></div>
 </div>
 
 <div class="card">
-  <div class="row"><span class="mu">Last digits (newest on the right)</span><span class="mu" id="digNow">digit --</span></div>
-  <div id="digStrip" style="margin:4px 0 8px"><span class="mu">waiting for ticks…</span></div>
-  <div class="mu" id="statHdr">Digit stats · last 1000 ticks (like dtrader's Last digit prediction: highest green, lowest red)</div>
-  <div id="digStat" class="dsg"></div>
-  <table class="tg" id="tg"></table>
-  <div class="mu" id="be" style="margin-top:8px"></div>
+  <h2>Manual trade</h2>
+  <label>Instrument</label><input id="sym" value="BTCUSD">
+  <label>Stop loss price (required)</label><input id="sl" type="number" step="any">
+  <label>Take profit price</label><input id="tp" type="number" step="any">
+  <div class="row"><button id="buy">Buy</button><button id="sell">Sell</button></div>
+  <div class="row"><button id="account">Account</button><button id="positions">Positions</button></div>
+  <label>Position ID</label><input id="pos">
+  <div class="row"><button id="close">Close position</button></div>
+  <label>Operation ID</label><input id="op">
+  <div class="row"><button id="status">Check operation</button></div>
 </div>
 
-<div class="card" id="scanCard">
-  <div class="mu" id="scanHdr">Instrument scan · ranks watched symbols by stats edge, trades only the best</div>
-  <table class="tg" id="scanTbl"></table>
-</div>
-
-<div class="card">
-  <div class="grid">
-    <div><label>Scan symbols</label><select id="scan"><option value="1s">1s synthetics (8) – pick best</option><option value="off">Off – single symbol</option><option value="all">All tradable synthetics (19)</option></select></div>
-    <div><label>Symbol (used when Scan = Off)</label><input id="sym" list="symlist" value="1HZ10V" autocomplete="off" spellcheck="false"></div>
-    <div><label>Price source (paper)</label><select id="src"><option value="live">Deriv public feed (ticks)</option><option value="test">Random test digits</option></select></div>
-    <div><label>Side</label><select id="side"><option value="over">Over</option><option value="under">Under</option></select></div>
-    <div><label>Targets (e.g. 7,8)</label><input id="targets" value="7,8" autocomplete="off" spellcheck="false"></div>
-    <div><label>Duration (ticks)</label><input id="dur" type="number" min="1" max="10" step="1" value="1"></div>
-    <div><label>Stake (USD)</label><input id="stake" type="number" step="0.1" value="2"></div>
-    <div><label>Max open</label><input id="max" type="number" value="1"></div>
-    <div><label>Loss limit (USD)</label><input id="lim" type="number" value="50"></div>
-    <div><label>Profit target (USD, 0 = off)</label><input id="tpSess" type="number" step="0.1" value="0"></div>
-    <div><label>Cooldown (seconds)</label><input id="cd" type="number" step="0.5" value="0"></div>
-    <div><label>Target pick</label><select id="pick"><option value="stats">Stats: best recent edge (uses % table)</option><option value="rotate">Rotate through targets</option><option value="hot">Hottest (recent hits vs chance)</option><option value="first">First target only</option></select></div>
-    <div><label>Stats window (ticks, 100–1000)</label><input id="statN" type="number" min="100" max="1000" value="1000"></div>
-    <div><label>Min stats edge (pts, −99 = off)</label><input id="minEdge" type="number" step="0.5" value="0"></div>
-    <div><label>Stop after N losses (0 = off)</label><input id="cl" type="number" value="0"></div>
-    <div><label>Start balance (paper)</label><input id="start" type="number" value="10000"></div>
-  </div>
-</div>
-<datalist id="symlist"></datalist>
-
-<div class="row"><button id="go">Start</button><button id="reset">Reset</button></div>
-<div class="card" style="margin-top:10px"><div class="mu">Closed trades</div><div id="log"></div></div>
+<div class="card"><h2>Log</h2><div id="log"></div></div>
 
 <script>
-const $=id=>document.getElementById(id);
-const num=id=>Math.max(0,parseFloat($(id).value)||0);
-const PUB='wss://api.derivws.com/trading/v1/options/ws/public';
-/* Symbol list verified against Deriv's live active_symbols on the public feed. */
-const SYMS=[
- ['R_10','Volatility 10 Index'],['R_25','Volatility 25 Index'],['R_50','Volatility 50 Index'],['R_75','Volatility 75 Index'],['R_100','Volatility 100 Index'],
- ['1HZ10V','Volatility 10 (1s) Index'],['1HZ15V','Volatility 15 (1s) Index'],['1HZ25V','Volatility 25 (1s) Index'],['1HZ30V','Volatility 30 (1s) Index'],['1HZ50V','Volatility 50 (1s) Index'],['1HZ75V','Volatility 75 (1s) Index'],['1HZ90V','Volatility 90 (1s) Index'],['1HZ100V','Volatility 100 (1s) Index'],
- ['JD10','Jump 10 Index'],['JD25','Jump 25 Index'],['JD50','Jump 50 Index'],['JD75','Jump 75 Index'],['JD100','Jump 100 Index'],
- ['stpRNG','Step Index 100'],['stpRNG2','Step Index 200'],['stpRNG3','Step Index 300'],['stpRNG4','Step Index 400'],['stpRNG5','Step Index 500'],
- ['RB100','Range Break 100 Index'],['RB200','Range Break 200 Index'],
- ['CRASH50','Crash 50 Index'],['CRASH99','Crash 99 Index'],['CRASH100','Crash 100 Index'],['CRASH150N','Crash 150 Index'],['CRASH200','Crash 200 Index'],['CRASH300N','Crash 300 Index'],['CRASH500','Crash 500 Index'],['CRASH600','Crash 600 Index'],['CRASH900','Crash 900 Index'],['CRASH1000','Crash 1000 Index'],
- ['BOOM50','Boom 50 Index'],['BOOM99','Boom 99 Index'],['BOOM100','Boom 100 Index'],['BOOM150N','Boom 150 Index'],['BOOM200','Boom 200 Index'],['BOOM300N','Boom 300 Index'],['BOOM500','Boom 500 Index'],['BOOM600','Boom 600 Index'],['BOOM900','Boom 900 Index'],['BOOM1000','Boom 1000 Index'],
- ['RDBULL','Bull Market Index'],['RDBEAR','Bear Market Index'],
- ['WLDAUD','AUD Basket'],['WLDEUR','EUR Basket'],['WLDGBP','GBP Basket'],['WLDUSD','USD Basket'],['WLDXAU','Gold Basket'],
- ['cryBTCUSD','BTC/USD'],['cryETHUSD','ETH/USD']
-];
-$('symlist').innerHTML=SYMS.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('');
+const $ = id => document.getElementById(id);
+const log = m => { const d = document.createElement('div'); d.textContent = new Date().toLocaleTimeString() + ' ' + m; $('log').prepend(d); };
 
-/* 1-tick Over/Under payout multiples observed live on Deriv's public proposal endpoint (1HZ10V, stake 2).
-   Paper uses the live quote from Deriv as soon as it arrives; this table is only the fallback. */
-const PAY_OVER={0:1.085,1:1.215,2:1.385,3:1.61,4:1.915,5:2.37,6:3.105,7:4.505,8:8.195};
-const PAY_UNDER={1:8.195,2:4.505,3:3.105,4:2.37,5:1.915,6:1.61,7:1.385,8:1.215,9:1.085};
-function baseMult(side,b){ return side==='over'?(PAY_OVER[b]||1):(PAY_UNDER[b]||1); }
-function winProb(side,b){ return side==='over'?(9-b)/10:b/10; }
-function winsDigit(d,side,b){ return side==='over'?d>b:d<b; }
-/* pip_size arrives as a price step (0.01) on tick messages but as a decimal count (2.0 / 3.0) on ticks_history replies */
-function digitOf(q,pip){ const p=+pip>0?+pip:0.01; const d=p>=1?Math.round(p):Math.max(0,Math.round(-Math.log(p)/Math.LN10)); return +Math.abs(+q).toFixed(d).slice(-1); }
-function parseTargets(str,side){
-  const seen={},out=[];
-  String(str||'').split(/[\s,;]+/).forEach(x=>{ if(x==='')return; const n=+x; if(!isFinite(n)||n!==Math.floor(n))return; if(side==='over'?(n<0||n>8):(n<1||n>9))return; if(seen[n])return; seen[n]=1; out.push(n); });
-  return out;
-}
-function hitRate(digits,side,b,n){
-  const a=digits.slice(-n); let h=0; for(const d of a) if(winsDigit(d,side,b)) h++;
-  return {hits:h,total:a.length,rate:a.length?h/a.length:0};
-}
-function pickBarrier(c,digits,rot){
-  const ts=c.targets; if(ts.length<=1)return ts[0];
-  if(c.pick==='first')return ts[0];
-  if(c.pick==='hot'&&digits.length>=10){
-    const n=Math.min(c.statN,digits.length); let best=ts[0],bh=-1;
-    for(const b of ts){ const r=hitRate(digits,c.side,b,n); const hot=r.rate/(winProb(c.side,b)||1); if(hot>bh+1e-12){bh=hot;best=b} }
-    return best;
-  }
-  return ts[rot%ts.length];
-}
-const fm=v=>(+v||0).toFixed(2);
-const fmx=m=>String(Math.round(m*1000)/1000);
-const fmtPrice=q=>(+q).toFixed(5).replace(/0+$/,'').replace(/\.$/,'');
-const col=(el,v)=>el.className=(el.id==='float'?'big ':'')+(v>0?'pos':v<0?'neg':'');
-const snum=id=>{const v=parseFloat($(id).value);return isFinite(v)?v:0};
+let busyNow = false;
+const setBusy = b => { busyNow = b; document.querySelectorAll('button').forEach(x => { x.disabled = b; }); };
 
-/* Digit stats: dtrader's Last digit prediction percentages are digit counts over the last 1000 ticks
-   (every value is a whole count / 1000). We rebuild the same table from ticks_history + live ticks. */
-const GATE_MIN=100;
-/* scanner universe: "1s" = all 1-second volatilities; "all" = every synthetic that accepts 1-tick digit trades.
-   Verified live on the public proposal endpoint: Step, Range Break, Crash, Boom, Basket, crypto and JD100 reject
-   1-tick digit trades (TradingDurationNotAllowed). 1-tick payouts differ per symbol (live: 1HZ15V/25V/30V/90V and
-   R_10-75 pay 4.715x / 8.93x, 1HZ50V/75V 4.585x / 8.475x, 1HZ100V/R_100 4.545x / 8.335x, 1HZ10V 4.505x / 8.195x),
-   so the scanner compares symbols using each symbol's own live quotes. */
-const SCAN_1S=['1HZ10V','1HZ15V','1HZ25V','1HZ30V','1HZ50V','1HZ75V','1HZ90V','1HZ100V'];
-const SCAN_ALL=['R_10','R_25','R_50','R_75','R_100','1HZ10V','1HZ15V','1HZ25V','1HZ30V','1HZ50V','1HZ75V','1HZ90V','1HZ100V','JD10','JD25','JD50','JD75','RDBULL','RDBEAR'];
-const scanOn=c=>c.scan==='1s'||c.scan==='all';
-function universeOf(c){ if(c.scan==='1s')return SCAN_1S.slice(); if(c.scan==='all')return SCAN_ALL.slice(); return [c.sym]; }
-function digitPct(digits,n){
-  const a=digits.slice(-n),N=a.length,c=new Array(10).fill(0);
-  for(const d of a)c[d]++;
-  return {N:N,pct:c.map(x=>N?100*x/N:0)};
-}
-function empWin(digits,side,b,n){
-  const s=digitPct(digits,n); let h=0;
-  for(let d=0;d<10;d++) if(winsDigit(d,side,b)) h+=s.pct[d];
-  return h;
-}
-function payoutMult(side,b,quotes){ const q=quotes[side+'_'+b]; return q&&q.mult>1?q.mult:baseMult(side,b); }
-/* pick a target and decide whether the stats allow executing now:
-   edge (pts) = empirical win% over the last statN ticks − break-even % (100/mult).
-   ok when edge >= minEdge. minEdge <= -50 disables the filter. */
-function chooseTrade(c,digits,quotes,rot){
-  const n=Math.min(c.statN,digits.length);
-  if(n<GATE_MIN){
-    const b=c.targets[rot%c.targets.length];
-    return {b:b,emp:null,be:null,edge:null,ok:c.minEdge<=-50};
-  }
-  let b;
-  if(c.pick==='stats'){
-    let best=-1e9; b=c.targets[0];
-    for(const t of c.targets){ const e=empWin(digits,c.side,t,n)/100*payoutMult(c.side,t,quotes)-1; if(e>best+1e-12){best=e;b=t} }
-  } else b=pickBarrier(c,digits,rot);
-  const mult=payoutMult(c.side,b,quotes);
-  const emp=empWin(digits,c.side,b,n)/100, be=1/mult, edge=(emp-be)*100;
-  return {b:b,emp:emp,be:be,edge:edge,ok:edge>=c.minEdge-1e-9};
-}
-/* scan: evaluate every watched symbol (needs 5+ ticks each), return the (sym, barrier, edge) with the best edge.
-   Ties keep universe order; symbols without enough ticks yet are ignored. */
-function chooseBest(c,states,rot){
-  let best=null,k=0;
-  for(const sym of Object.keys(states)){
-    const st=states[sym], idx=k++;
-    if(!st.digits||st.digits.length<5)continue;
-    const pk=chooseTrade(c,st.digits,st.px||{},rot+idx);
-    const cand={sym:sym,b:pk.b,emp:pk.emp,be:pk.be,edge:pk.edge,ok:pk.ok};
-    if(!best||(cand.edge!==null&&(best.edge===null||cand.edge>best.edge+1e-12)))best=cand;
-  }
-  return best;
-}
-function scanRows(c,states,rot){
-  const rows=[]; let k=0;
-  for(const sym of Object.keys(states)){
-    const st=states[sym];
-    const pk=chooseTrade(c,st.digits||[],st.px||{},rot+k); k++;
-    rows.push({sym:sym,dig:st.lastDigit,n:Math.min(c.statN,(st.digits||[]).length),b:pk.b,emp:pk.emp,be:pk.be,edge:pk.edge,ok:pk.ok,warm:(st.digits||[]).length>=5});
-  }
-  rows.sort((a,b)=>{const ea=a.edge===null?-1e9:a.edge, eb=b.edge===null?-1e9:b.edge; return eb-ea;});
-  return rows;
-}
-function renderScan(c,states,rot,lastPick){
-  const card=$('scanCard'),tbl=$('scanTbl'); if(!card||!tbl)return;
-  if(!scanOn(c)||!states){card.style.display='none';tbl.innerHTML='';return}
-  card.style.display='';
-  const rows=scanRows(c,states,rot);
-  $('scanHdr').textContent='Instrument scan · '+rows.length+' symbol'+(rows.length>1?'s':'')+' ranked by stats edge · trades only the best ('+(c.minEdge<=-50?'filter OFF':'min edge '+c.minEdge+' pts')+')';
-  let html='<tr><th>Symbol</th><th>Last</th><th>Best</th><th>Recent</th><th>Pays</th><th>Edge</th><th>Status</th></tr>';
-  for(const r of rows){
-    const isPick=!!(lastPick&&lastPick.sym===r.sym);
-    const mult=r.be?1/r.be:null;
-    let stt;
-    if(isPick)stt='<b class="'+(lastPick.ok?'pos':'neg')+'">'+(lastPick.ok?'EXECUTE':'SKIPPED')+'</b>';
-    else if(!r.warm)stt='warming';
-    else if(r.edge===null)stt='need '+GATE_MIN+' ticks';
-    else stt=r.ok?'ready':'—';
-    html+='<tr'+(isPick?' style="background:#1b2130"':'')+'><td><b>'+r.sym+'</b></td><td>'+(r.dig===null||r.dig===undefined?'--':r.dig)+'</td><td>'+((c.side==='over'?'Over ':'Under ')+r.b)+'</td><td>'+(r.emp===null?'--':(100*r.emp).toFixed(1)+'%')+'</td><td>'+(mult?fmx(mult)+'×':'--')+'</td><td class="'+(r.edge===null?'':r.edge>0?'pos':'neg')+'">'+(r.edge===null?'--':(r.edge>0?'+':'')+r.edge.toFixed(1))+'</td><td>'+stt+'</td></tr>';
-  }
-  tbl.innerHTML=html;
-}
-
-let S,cfg,ws=null,timer=null,watch=null,recon=null,running=false,lastTick=0,testPx=1000,quoteSeq=1000;
-
-function fresh(){
-  const start=num('start');
-  return {start,bal:start,open:[],hist:[],wins:0,losses:0,closs:0,staked:0,peak:start,dd:0,lastOpen:0,rot:0,done:false,skip:0,lastPick:null,m:{},watch:{},qwait:{},histWait:{},uni:[],view:null};
-}
-function readCfg(){
-  const side=$('side').value==='under'?'under':'over';
-  return {sym:$('sym').value.trim(),side:side,targets:parseTargets($('targets').value,side),dur:Math.max(1,Math.floor(num('dur'))||1),
-    stake:num('stake'),tpSess:num('tpSess'),lim:num('lim'),max:Math.floor(num('max')),cd:num('cd'),pick:$('pick').value,
-    scan:$('scan').value,statN:Math.min(1000,Math.max(100,Math.floor(num('statN'))||1000)),minEdge:snum('minEdge'),cl:Math.floor(num('cl')),start:num('start')};
-}
-function pState(sym){
-  if(!S.m[sym])S.m[sym]={digits:[],quote:null,lastDigit:null,px:{},qAt:0};
-  return S.m[sym];
-}
-function closePaper(c,win){
-  const v=win?+(c.stake*c.mult-c.stake).toFixed(2):-c.stake;
-  S.bal=+(S.bal+v).toFixed(2); S.staked=+(S.staked+c.stake).toFixed(2);
-  if(win){S.wins++;S.closs=0}else{S.losses++;S.closs++}
-  S.hist.unshift({sym:c.sym,side:c.side,barrier:c.barrier,stake:c.stake,profit:v,mult:c.mult,win:win});
-  S.open.splice(S.open.indexOf(c),1);
-}
-function openPaper(now,sym,b){
-  const px=pState(sym).px[cfg.side+'_'+b];
-  const mult=px&&px.mult>1?px.mult:baseMult(cfg.side,b);
-  S.open.push({sym:sym,side:cfg.side,barrier:b,left:cfg.dur,stake:cfg.stake,mult:mult});
-  S.lastOpen=now;
-}
-function onTick(sym,q,digit,now){
-  lastTick=now;
-  const st=pState(sym);
-  st.quote=q; st.lastDigit=digit;
-  st.digits.push(digit); if(st.digits.length>1000)st.digits.shift();
-  for(const c of [...S.open]){
-    if(c.sym!==sym)continue;
-    c.left--;
-    if(c.left<=0)closePaper(c,winsDigit(digit,c.side,c.barrier));
-  }
-  S.peak=Math.max(S.peak,S.bal); S.dd=Math.max(S.dd,S.peak-S.bal);
-  if(S.open.length===0){
-    if(cfg.lim>0&&S.start-S.bal>=cfg.lim)return stop('Loss limit hit. Stopped.');
-    if(cfg.tpSess>0&&S.bal-S.start>=cfg.tpSess){S.done=true;return stop('Profit target hit: +'+fm(S.bal-S.start)+' USD. Stopped.');}
-    if(cfg.cl>0&&S.closs>=cfg.cl)return stop('Stopped after '+S.closs+' losses in a row.');
-  }
-  if(S.open.length<cfg.max&&now-S.lastOpen>=cfg.cd*1000){
-    const pick=chooseBest(cfg,S.m,S.rot);
-    if(!pick)return;
-    S.lastPick=pick; S.view=pick.sym;
-    if(!pick.ok){S.skip++;return}
-    S.rot++; openPaper(now,pick.sym,pick.b);
-  }
-}
-
-function renderDigits(digits,side,targets,statN){
-  $('digNow').textContent=digits.length?('last digit '+digits[digits.length-1]):'digit --';
-  const last=digits.slice(-30);
-  const hi=targets.length?targets[0]:null;
-  $('digStrip').innerHTML=last.map((d,i)=>`<span class="dg ${hi!==null&&winsDigit(d,side,hi)?'win':''} ${i===last.length-1?'last':''}">${d}</span>`).join('')||'<span class="mu">waiting for ticks…</span>';
-  const s=digitPct(digits,statN);
-  if(s.N){
-    let mx=0,mn=9;
-    for(let d=0;d<10;d++){ if(s.pct[d]>s.pct[mx])mx=d; if(s.pct[d]<s.pct[mn])mn=d; }
-    $('digStat').innerHTML=s.pct.map((v,d)=>`<div class="ds ${d===mx?'hot':d===mn?'cold':''}"><b>${d}</b><span>${v.toFixed(1)}%</span></div>`).join('');
-    $('statHdr').textContent='Digit stats · last '+s.N+' ticks (dtrader Last digit prediction style: highest green, lowest red)';
-  } else {
-    $('digStat').innerHTML='';
-    $('statHdr').textContent='Digit stats · waiting for tick history…';
-  }
-}
-function renderTargets(side,targets,digits,quotes,statN){
-  if(!targets.length){$('tg').innerHTML='';$('be').textContent='';return}
-  const n=Math.min(statN,digits.length);
-  let html='<tr><th>Target</th><th>Last '+n+' ticks</th><th>Pays</th><th>Break-even</th><th>Edge</th><th>True chance</th></tr>';
-  const parts=[];
-  for(const b of targets){
-    const q=quotes[side+'_'+b];
-    const live=!!(q&&q.mult>1);
-    const mult=live?q.mult:baseMult(side,b);
-    const p=winProb(side,b);
-    const h=hitRate(digits,side,b,n);
-    const be=100/mult, emp=n?100*h.rate:null, edge=n?emp-be:null;
-    html+='<tr><td><b>'+(side==='over'?'Over ':'Under ')+b+'</b></td><td>'+(n?h.hits+'/'+n+' ('+emp.toFixed(1)+'%)':'--')+'</td><td>'+fmx(mult)+'×'+(live?'':'*')+'</td><td>'+be.toFixed(1)+'%</td><td class="'+(edge===null?'':edge>0?'pos':'neg')+'">'+(edge===null?'--':(edge>0?'+':'')+edge.toFixed(1))+'</td><td>'+(100*p).toFixed(0)+'%</td></tr>';
-    parts.push((side==='over'?'Over ':'Under ')+b+' wins '+(100*p).toFixed(0)+'% of ticks and pays '+fmx(mult)+'× (needs '+(100/mult).toFixed(1)+'% to break even, house edge '+((1-mult*p)*100).toFixed(1)+'%)');
-  }
-  $('tg').innerHTML=html;
-  $('be').textContent=parts.join(' · ')+'. Edge = recent win% − break-even% (pts). Digits are independent, so a positive sample edge does not carry into the next tick; * = fallback payout until the Deriv quote arrives. Never risk money you cannot afford to lose.';
-}
-function renderGate(pick,c,digits){
-  const el=$('gate'); if(!el)return;
-  if(!c.targets.length){el.textContent='';return}
-  if(!pick){el.textContent='Stats filter: waiting for a tick…';return}
-  const side=(scanOn(c)&&pick.sym?pick.sym+' · ':'')+(c.side==='over'?'Over ':'Under ');
-  if(pick.edge===null){
-    el.textContent='Stats filter: need '+GATE_MIN+'+ ticks before judging ('+Math.min(c.statN,digits.length)+' so far) · '+(c.minEdge<=-50?'filter OFF':'no trades until then');
-    return;
-  }
-  const head=side+pick.b+' · recent win '+(100*pick.emp).toFixed(1)+'% vs break-even '+(100*pick.be).toFixed(1)+'% → edge '+(pick.edge>0?'+':'')+pick.edge.toFixed(1)+' pts · ';
-  el.textContent=head+(pick.ok?'EXECUTE (min edge '+c.minEdge+')':'SKIPPED (below min edge '+c.minEdge+')');
-}
-
-function render(){
-  const net=+(S.bal-S.start).toFixed(2),n=S.wins+S.losses;
-  $('float').textContent=fm(net)+' USD'; col($('float'),net);
-  $('bal').textContent=fm(S.bal); $('eq').textContent=fm(S.bal);
-  const vs=(S.view&&S.m[S.view])?S.view:(S.uni[0]||cfg.sym), vst=S.m[vs]||{digits:[],quote:null,lastDigit:null,px:{}};
-  $('quote').textContent=vst.lastDigit!==null&&vst.quote!==null?vs+' '+fmtPrice(vst.quote)+' · digit '+vst.lastDigit:'--';
-  $('n').textContent=n; $('wl').textContent=S.wins+' / '+S.losses;
-  $('wr').textContent=n?(100*S.wins/n).toFixed(1)+'%':'--';
-  $('net').textContent=fm(net); col($('net'),net);
-  $('dd').textContent=fm(S.dd); $('sp').textContent=fm(S.staked);
-  $('skip').textContent=S.skip;
-  $('open').innerHTML=S.open.map(p=>`<div class="row"><span>${(p.sym?p.sym+' ':'')+(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">stake ${fm(p.stake)} · ${fmx(p.mult)}× · ${p.left} tick${p.left>1?'s':''} left</span></span><b class="mu">…</b></div>`).join('')||'<div class="mu">None</div>';
-  $('log').innerHTML=S.hist.slice(0,100).map(t=>`<div class="row"><span>${(t.sym?t.sym+' ':'')+(t.side==='over'?'OVER ':'UNDER ')+t.barrier} <span class="mu">${fmx(t.mult)}×</span></span><b class="${t.profit>0?'pos':'neg'}">${fm(t.profit)}</b></div>`).join('');
-  renderDigits(vst.digits,cfg.side,cfg.targets,cfg.statN);
-  renderTargets(cfg.side,cfg.targets,vst.digits,vst.px,cfg.statN);
-  renderGate(S.lastPick,cfg,vst.digits);
-  renderScan(cfg,S.m,S.rot,S.lastPick);
-}
-
-function reqQuote(sock,sym,b){
-  const id=quoteSeq++; S.qwait[id]={sym:sym,key:cfg.side+'_'+b};
-  sock.send(JSON.stringify({proposal:1,amount:cfg.stake,basis:'stake',contract_type:cfg.side==='over'?'DIGITOVER':'DIGITUNDER',currency:'USD',
-    underlying_symbol:sym,barrier:String(b),duration:cfg.dur,duration_unit:'t',req_id:id}));
-}
-function quoteAll(sock,sym,now){
-  const st=S.m[sym]; if(!st)return; st.qAt=now;
-  for(const b of cfg.targets)reqQuote(sock,sym,b);
-}
-function connect(){
-  let sock;
-  try{sock=new WebSocket(PUB)}
-  catch(err){stop('Feed blocked here. Open the file in Chrome or Safari, or pick test digits.');return}
-  ws=sock;
-  let opened=false;
-  sock.onopen=()=>{
-    if(sock!==ws)return;
-    opened=true;
-    let rid=10; const now=Date.now();
-    for(const sym of S.uni){
-      pState(sym);
-      S.histWait[rid]=sym;
-      sock.send(JSON.stringify({ticks_history:sym,count:1000,end:'latest',style:'ticks',req_id:rid++}));
-      sock.send(JSON.stringify({ticks:sym,subscribe:1,req_id:rid++}));
-      quoteAll(sock,sym,now);
-    }
-    $('status').textContent='Connected to Deriv, scanning '+S.uni.length+' symbol'+(S.uni.length>1?'s':'')+'…';
-  };
-  sock.onmessage=e=>{
-    if(!running||sock!==ws)return;
-    let m; try{m=JSON.parse(e.data)}catch(_){return}
-    if(m.proposal&&S.qwait[m.req_id]){
-      const w=S.qwait[m.req_id]; delete S.qwait[m.req_id];
-      const ask=+m.proposal.ask_price, pay=+m.proposal.payout;
-      if(ask>0&&pay>0)pState(w.sym).px[w.key]={mult:pay/ask,payout:pay,ask:ask,at:Date.now()};
-      return;
-    }
-    if(m.history&&m.history.prices){
-      const sym=S.histWait[m.req_id];
-      if(sym){
-        delete S.histWait[m.req_id];
-        const st=pState(sym);
-        st.digits=m.history.prices.map(p=>digitOf(p,m.pip_size)).concat(st.digits);
-        if(st.digits.length>1000)st.digits=st.digits.slice(-1000);
-      }
-      render(); return;
-    }
-    if(m.error){ if(S.qwait[m.req_id]){delete S.qwait[m.req_id];return} if(S.histWait[m.req_id]){delete S.histWait[m.req_id];return} $('status').textContent='Deriv: '+(m.error.message||m.error.code); return; }
-    if(!m.tick)return;
-    const t=m.tick, sym=t.symbol;
-    if(!S.m[sym])return;
-    const now=Date.now();
-    if(now-S.m[sym].qAt>15000)quoteAll(sock,sym,now);
-    $('status').textContent=S.uni.length>1?('Scanning '+S.uni.length+' symbols on Deriv ticks'):('Running on Deriv '+sym+' ticks');
-    onTick(sym,+t.quote,digitOf(t.quote,t.pip_size),now); render();
-  };
-  sock.onclose=()=>{
-    if(!running||sock!==ws)return;
-    $('status').textContent=opened?'Feed lost, reconnecting':'Deriv public feed unreachable — retrying';
-    recon=setTimeout(()=>{if(running&&sock===ws)connect()},2000);
-  };
-}
-
-function setLocked(v){document.querySelectorAll('input,select').forEach(e=>e.disabled=v)}
-function start(){
-  cfg=readCfg();
-  if(!scanOn(cfg)&&!cfg.sym){$('status').textContent='Type or pick a symbol';return}
-  if(!cfg.targets.length){$('status').textContent=cfg.side==='over'?'Over targets must be digits 0-8 (e.g. 7,8)':'Under targets must be digits 1-9 (e.g. 1,2)';return}
-  if(cfg.dur<1||cfg.dur>10){$('status').textContent='Duration in ticks must be 1-10';return}
-  if(!(cfg.stake>0&&cfg.max>0)){$('status').textContent='Stake and max open must be above 0';return}
-  running=true; setLocked(true); $('go').textContent='Stop';
-  S.rot=0; S.qwait={}; S.histWait={}; S.closs=0; S.skip=0; S.lastPick=null; S.m={}; S.watch={};
-  const src=$('src').value;
-  S.uni=(src==='live'&&scanOn(cfg))?universeOf(cfg):(cfg.sym?[cfg.sym]:[]);
-  for(const s of S.uni){S.watch[s]=1;pState(s)}
-  S.view=S.uni[0]||null;
-  lastTick=Date.now();
-  if(src==='live'){
-    $('status').textContent='Connecting to Deriv '+S.uni.length+' symbol'+(S.uni.length>1?'s':'')+'…';
-    connect();
-    watch=setInterval(()=>{if(Date.now()-lastTick>15000)$('status').textContent='No ticks arriving. Check the symbol(s), or open this file in Chrome or Safari.'},2000);
-  } else {
-    $('status').textContent='Running on RANDOM test digits';
-    testPx=/^cry/.test(cfg.sym)?85000:1000;
-    let t=Date.now();
-    timer=setInterval(()=>{if(!running)return;t+=800;testPx+=(Math.random()-.5)*2;onTick(cfg.sym,+testPx.toFixed(2),Math.floor(Math.random()*10),t);render()},800);
-  }
-}
-function stop(msg){
-  running=false; clearInterval(timer); clearInterval(watch); clearTimeout(recon);
-  if(ws){const s=ws;ws=null;s.close()}
-  setLocked(false); $('go').textContent='Start'; $('status').textContent=msg||'Stopped';
-}
-function reset(){stop();S=fresh();cfg=readCfg();render()}
-
-window.addEventListener('error',e=>{$('status').textContent='Error: '+e.message+(e.lineno?' (line '+e.lineno+')':'')});
-
-/* ---------- Deriv demo / live ---------- */
-const API='https://api.derivws.com/trading/v1/options';
-let D=null;
-const isD=()=>$('mode').value!=='paper';
-const say=m=>$('status').textContent=m;
-
-async function rest(path,method){
-  const r=await fetch(API+path,{method,headers:{'Authorization':'Bearer '+$('pat').value.trim(),'Deriv-App-ID':$('app').value.trim()}});
-  const j=await r.json().catch(()=>({}));
-  if(!r.ok)throw new Error(r.status===401?'401 login rejected. Create a NEW PAT App ID + token at developers.deriv.com (legacy IDs/tokens do not work). Token needs trade scope.':j.errors?.[0]?.message||'HTTP '+r.status);
+async function api(action, extra, password) {
+  const r = await fetch('/api/trade', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-app-password': password },
+    body: JSON.stringify(Object.assign({ action }, extra || {}))
+  });
+  const j = await r.json().catch(() => ({ error: 'HTTP ' + r.status }));
+  if (!r.ok) throw new Error(j.error || 'API error');
   return j;
 }
-function ask(msg){
-  return new Promise((res,rej)=>{
-    const id=++D.req, t=setTimeout(()=>{delete D.wait[id];rej(new Error('Deriv did not reply'))},10000);
-    D.wait[id]={res,rej,t};
-    D.ws.send(JSON.stringify({...msg,req_id:id}));
+
+let scanRows = [];
+let scanTotal = 0;
+let scanNote = '';
+
+const fmtPct = x => (Number(x) * 100).toFixed(4) + '%';
+const reasonsLine = () => {
+  const m = {};
+  scanRows.forEach(r => { if (!r.ok) (r.why && r.why.length ? r.why : ['unknown']).forEach(w => { m[w] = (m[w] || 0) + 1; }); });
+  return Object.keys(m).sort((a, b) => m[b] - m[a]).map(k => k.replace(/_/g, ' ') + ' ×' + m[k]).join(', ');
+};
+
+function mergeRows(list) {
+  if (!Array.isArray(list)) return;
+  const idx = new Map(scanRows.map((r, k) => [r.i, k]));
+  for (const r of list) {
+    if (!r || !r.i) continue;
+    if (idx.has(r.i)) scanRows[idx.get(r.i)] = r;
+    else { idx.set(r.i, scanRows.length); scanRows.push(r); }
+  }
+}
+
+function renderScan() {
+  const ready = scanRows.filter(r => r.ok).sort((a, b) => b.score - a.score);
+  const best = ready[0] || null;
+  $('pick').textContent = best
+    ? 'BEST: ' + best.i + ' — ' + String(best.side).toUpperCase() + ' @ ' + best.entry + ' | score ' + best.score + ' | spread ' + fmtPct(best.spreadPct) + ' | ATR ' + fmtPct(best.atrPct) + ' | SL ' + best.sl + ' | TP ' + (best.tp || '—') + (best.cat ? ' | ' + best.cat : '')
+    : (scanRows.length ? 'No ready symbol right now.' : 'No scan yet.');
+  const wrap = $('scanTable');
+  wrap.textContent = '';
+  if (!scanRows.length) return;
+  const note = document.createElement('div');
+  note.className = 'hint';
+  note.textContent = (scanNote ? scanNote + ' · ' : '') + 'Scanned ' + scanRows.length + (scanTotal ? ' / ' + scanTotal : '') + ' symbols · ready ' + ready.length + (ready.length < scanRows.length && reasonsLine() ? ' · skipped: ' + reasonsLine() : '');
+  wrap.appendChild(note);
+  if (!ready.length) return;
+  const table = document.createElement('table');
+  const head = document.createElement('tr');
+  ['#', 'Symbol', 'Side', 'Score', 'Bid', 'Ask', 'Spread', 'ATR 1m', 'Mom 10m', 'Age', 'SL', 'TP', ''].forEach(h => { const th = document.createElement('th'); th.textContent = h; head.appendChild(th); });
+  table.appendChild(head);
+  ready.slice(0, 15).forEach((r, k) => {
+    const tr = document.createElement('tr');
+    const cells = [
+      String(k + 1), r.i, String(r.side).toUpperCase(), String(r.score), String(r.bid), String(r.ask),
+      fmtPct(r.spreadPct), fmtPct(r.atrPct), (r.momPct >= 0 ? '+' : '') + fmtPct(r.momPct), r.ageS + 's', String(r.sl), r.tp ? String(r.tp) : '—'
+    ];
+    cells.forEach((c, ci) => {
+      const td = document.createElement('td');
+      td.textContent = c;
+      if (ci === 2) td.className = r.side === 'buy' ? 'up' : 'dn';
+      tr.appendChild(td);
+    });
+    const td = document.createElement('td');
+    const b = document.createElement('button');
+    b.textContent = 'Trade';
+    b.onclick = () => { if (!busyNow) autoTrade(r.i); };
+    td.appendChild(b);
+    tr.appendChild(td);
+    table.appendChild(tr);
   });
+  wrap.appendChild(table);
 }
-async function dStart(){
-  const mode=$('mode').value;
-  if(D&&D.open.size){
-    if(D.halted){halt();return say('Stop was triggered. Close the open trades first.')}
-    D.cfg={...dCfg(),sym:D.cfg.sym}; D.run=true; D.fails=0; D.closs=0; lockD(true); say('Running on '+mode.toUpperCase()); return;
+
+async function doScanAll() {
+  scanRows = []; scanTotal = 0; scanNote = '';
+  renderScan();
+  let offset = 0;
+  let account = null;
+  for (let calls = 0; calls < 400; calls++) {
+    $('scanInfo').textContent = 'Scanning… ' + (scanTotal ? Math.min(offset, scanTotal) + ' / ' + scanTotal + ' symbols' : 'listing instruments…');
+    const j = await api('scan', { offset }, $('pw').value);
+    scanTotal = j.total || 0;
+    if (j.account) account = j.account;
+    mergeRows(j.scanned);
+    renderScan();
+    const next = Number(j.nextOffset);
+    if (!Number.isFinite(next) || next >= scanTotal) break;
+    if (next <= offset || j.stalled) { scanNote = 'partial scan, API pacing'; log('scan: partial (' + scanRows.length + ' / ' + scanTotal + ')'); break; }
+    offset = next;
   }
-  if(D)dDrop();
-  const cfg=dCfg();
-  if(!scanOn(cfg)&&!cfg.sym)return say('Type or pick a symbol');
-  if(!cfg.targets.length)return say(cfg.side==='over'?'Over targets must be digits 0-8 (e.g. 7,8)':'Under targets must be digits 1-9 (e.g. 1,2)');
-  if(cfg.dur<1||cfg.dur>10)return say('Duration in ticks must be 1-10');
-  if(!$('app').value.trim()||!$('pat').value.trim())return say('Enter your Deriv App ID and API token');
-  if(!(cfg.stake>0&&cfg.max>0&&cfg.lim>0))return say('Stake, max open and loss limit must all be above 0');
-  if(mode==='real'&&prompt('REAL MONEY. Losses are real. Type LIVE to continue.')!=='LIVE')return say('Live mode cancelled');
-  const uni=scanOn(cfg)?universeOf(cfg):[cfg.sym];
-  lockD(true); say('Logging in');
-  try{
-    const list=(await rest('/accounts','GET')).data||[];
-    const acc=list.find(a=>a.account_type===mode&&(!a.status||a.status==='active'));
-    if(!acc)throw new Error('No active '+mode+' options account found');
-    const url=(await rest('/accounts/'+encodeURIComponent(acc.account_id)+'/otp','POST')).data.url;
-    if(!url.includes('/ws/'+mode))throw new Error('Deriv returned the wrong account type');
-    const sock=new WebSocket(url);
-    D={ws:sock,mode,cfg,id:acc.account_id,cur:acc.currency,bal:+acc.balance,req:0,wait:{},open:new Map(),hist:[],
-       run:false,busy:false,halted:false,pnl:0,peak:0,dd:0,staked:0,wins:0,losses:0,closs:0,last:0,fails:0,ping:null,
-       m:{},uni:uni,view:uni[0],rot:0,skip:0,lastPick:null};
-    for(const sym of uni)D.m[sym]={digits:[],quote:null,lastDigit:null,px:{},qAt:Date.now(),qBusy:false};
-    await new Promise((res,rej)=>{sock.onopen=res;sock.onerror=()=>rej(new Error('WebSocket failed'))});
-    sock.onmessage=e=>dMsg(sock,JSON.parse(e.data));
-    sock.onclose=()=>{
-      if(!D||D.ws!==sock)return;
-      clearInterval(D.ping); const n=D.open.size; D=null; running=false; lockD(false); $('go').textContent='Start';
-      say('Disconnected. '+(n?n+' trade(s) may still be open until they expire. ':'')+'Check your Deriv account before restarting.');
-    };
-    D.ping=setInterval(()=>sock.readyState===1&&sock.send('{"ping":1}'),30000);
-    const port=await ask({portfolio:1});
-    const old=(port.portfolio?.contracts||[]).filter(c=>uni.indexOf(c.underlying_symbol||c.symbol)>=0);
-    if(old.length)throw new Error(old.length+' open trade(s) on '+(old[0].underlying_symbol||old[0].symbol||'')+' already. Close them in Deriv first.');
-    await ask({balance:1,subscribe:1});
-    for(const sym of uni){
-      try{ const h=await ask({ticks_history:sym,count:1000,end:'latest',style:'ticks'}); if(h&&h.history&&h.history.prices)D.m[sym].digits=h.history.prices.map(p=>digitOf(p,h.pip_size)).slice(-1000); }catch(e){}
+  renderScan();
+  const ready = scanRows.filter(r => r.ok).sort((a, b) => b.score - a.score);
+  $('scanInfo').textContent = 'Scanned ' + scanRows.length + ' of ' + scanTotal + ' symbols — ' + ready.length + ' ready to trade now.' + (account ? ' Account ' + (account.account_id || '') + (account.is_demo ? ' (demo)' : ' (live)') + (account.currency ? ' · ' + account.currency : '') : '');
+  log('scan: ' + scanRows.length + '/' + scanTotal + ' scanned, ' + ready.length + ' ready' + (ready[0] ? ', best ' + ready[0].i + ' (score ' + ready[0].score + ')' : ''));
+}
+
+async function autoTrade(instrument) {
+  if (busyNow) return;
+  if (!$('pw').value) { log('Enter the app password first'); return; }
+  setBusy(true);
+  $('scanInfo').textContent = instrument ? 'Checking ' + instrument + ' and opening the position…' : 'Scanning for the most ready symbol and opening the position…';
+  try {
+    const extra = { volume: $('vol').value, slAtr: $('slAtr').value, tpAtr: $('tpAtr').value, minScore: $('minScore').value };
+    if (instrument) extra.instrument = instrument;
+    const j = await api('auto', extra, $('pw').value);
+    if (j.scan) {
+      // A full auto-scan re-scans from the top of the list, so its rows replace the old table; a single-instrument trade just refreshes that row.
+      if (instrument) { mergeRows(j.scan.rows); if (j.scan.total) scanTotal = j.scan.total; }
+      else { scanRows = []; scanTotal = j.scan.total || 0; mergeRows(j.scan.rows); }
+      scanNote = '';
+      renderScan();
     }
-    for(const sym of uni){ try{ await ask({ticks:sym,subscribe:1}); }catch(e){} }
-    if(scanOn(cfg))for(const sym of uni)dQuote(sym);
-    D.run=true; say('Running on '+mode.toUpperCase()+' '+D.id+(uni.length>1?' · scanning '+uni.length+' symbols':''));
-  }catch(err){
-    dDrop(); running=false; $('go').textContent='Start';
-    say('Error: '+err.message);
+    if (j.ok === false) {
+      const msg = j.error || 'no ready symbol';
+      log('auto: not traded — ' + msg);
+      $('scanInfo').textContent = 'Not traded: ' + msg;
+    } else {
+      const p = j.pick || {};
+      if (j.ack && j.ack.operation_id) $('op').value = j.ack.operation_id;
+      log('auto: ' + (j.dryRun ? 'DRY RUN, would open ' : 'opened ') + p.i + ' ' + String(p.side || '').toUpperCase() + ' ' + j.volume + ' lots @ ' + p.entry + ' | SL ' + p.sl + ' | TP ' + (p.tp || '—') + ' | score ' + p.score + (j.ack && j.ack.operation_id ? ' | operation ' + j.ack.operation_id : ''));
+      $('scanInfo').textContent = (j.dryRun ? 'Dry run — would open ' : 'Opened position: ') + p.i + ' ' + String(p.side || '').toUpperCase() + ' ' + j.volume + ' lots, SL ' + p.sl + ', TP ' + (p.tp || '—') + '. Check ' + (j.ack && j.ack.operation_id ? 'operation ' + j.ack.operation_id : 'Positions') + ' for the final fill.';
+    }
+  } catch (e) {
+    log('auto failed: ' + e.message);
+    $('scanInfo').textContent = 'Auto-trade failed: ' + e.message;
+  } finally {
+    setBusy(false);
   }
-}
-function dCfg(){
-  const side=$('side').value==='under'?'under':'over';
-  return {sym:$('sym').value.trim(),side:side,targets:parseTargets($('targets').value,side),dur:Math.max(1,Math.floor(num('dur'))||1),
-    stake:num('stake'),tpSess:num('tpSess'),lim:num('lim'),max:Math.floor(num('max')),cd:num('cd'),pick:$('pick').value,
-    scan:$('scan').value,statN:Math.min(1000,Math.max(100,Math.floor(num('statN'))||1000)),minEdge:snum('minEdge'),cl:Math.floor(num('cl'))};
-}
-function dDrop(){
-  if(D){clearInterval(D.ping);D.ws.onclose=null;D.ws.close();D=null}
-  lockD(false);
-}
-function lockD(v){setLocked(v)}
-function halt(){running=false;if(D)D.run=false;setLocked(false);$('go').textContent='Start'}
-
-function dMsg(sock,m){
-  if(!D||D.ws!==sock)return;
-  const w=m.req_id&&D.wait[m.req_id];
-  if(w){clearTimeout(w.t);delete D.wait[m.req_id];m.error?w.rej(new Error(m.error.message)):w.res(m)}
-  if(m.error){if(!w)say('Deriv: '+m.error.message);return}
-  if(m.balance)D.bal=+m.balance.balance;
-  if(m.tick)dTick(m.tick);
-  if(m.proposal_open_contract)dUpdate(m.proposal_open_contract);
-  dRender();
-}
-function dUpdate(c){
-  const p=D.open.get(c.contract_id); if(!p)return;
-  p.profit=+c.profit||0; p.spot=c.current_spot;
-  if(c.is_sold){
-    D.open.delete(c.contract_id); D.pnl=+(D.pnl+p.profit).toFixed(2);
-    if(p.profit>0){D.wins++;D.closs=0}else{D.losses++;D.closs++}
-    D.hist.unshift(p);
-  }
-  dRisk();
-}
-const dFloat=()=>[...D.open.values()].reduce((a,p)=>a+p.profit,0);
-function dRisk(){
-  const total=+(D.pnl+dFloat()).toFixed(2);
-  D.peak=Math.max(D.peak,total); D.dd=Math.max(D.dd,D.peak-total);
-  if(D.halted)return;
-  if(D.cfg.lim>0&&total<=-D.cfg.lim){
-    D.halted=true; D.run=false; running=false; $('go').textContent='Start';
-    say('Loss limit hit. Closing trades.'); dCloseAll();
-  } else if(D.cfg.cl>0&&D.closs>=D.cfg.cl){
-    D.halted=true; D.run=false; running=false; $('go').textContent='Start';
-    say('Stopped after '+D.closs+' losses in a row. Closing trades.'); dCloseAll();
-  } else if(D.cfg.tpSess>0&&total>=D.cfg.tpSess&&D.open.size===0){
-    D.halted=true; D.run=false; running=false; $('go').textContent='Start';
-    say('Profit target hit: +'+fm(total)+' '+D.cur+'. Stopped.');
-  }
-}
-function dCloseAll(){
-  if(!D)return;
-  for(const id of D.open.keys())ask({sell:id,price:0}).catch(e=>say('CLOSE FAILED, check Deriv: '+e.message));
-}
-/* refresh live quotes for one scanned symbol so the scanner can compare its payout with the others */
-function dQuote(sym){
-  const d=D,st=d&&d.m[sym],c=d&&d.cfg; if(!st||st.qBusy)return; st.qBusy=true; st.qAt=Date.now();
-  (async()=>{
-    try{
-      for(const b of c.targets){
-        const pr=(await ask({proposal:1,amount:c.stake,basis:'stake',contract_type:c.side==='over'?'DIGITOVER':'DIGITUNDER',currency:d.cur,
-          underlying_symbol:sym,barrier:String(b),duration:c.dur,duration_unit:'t'})).proposal;
-        const askP=+pr.ask_price, pay=+pr.payout;
-        if(askP>0&&pay>0)st.px[c.side+'_'+b]={mult:pay/askP,payout:pay,ask:askP};
-      }
-    }catch(e){}
-    st.qBusy=false;
-  })();
-}
-function dTick(t){
-  const q=+t.quote, dg=digitOf(q,t.pip_size), sym=t.symbol, st=D.m[sym]; if(!st)return;
-  st.quote=q; st.lastDigit=dg;
-  st.digits.push(dg); if(st.digits.length>1000)st.digits.shift();
-  const c=D.cfg;
-  if(scanOn(c)&&!st.qBusy&&Date.now()-st.qAt>15000)dQuote(sym);
-  if(!D.run||D.busy||D.open.size>=c.max||Date.now()-D.last<c.cd*1000)return;
-  const pick=chooseBest(c,D.m,D.rot);
-  if(!pick)return;
-  D.lastPick=pick; D.view=pick.sym;
-  if(!pick.ok){D.skip++;return}
-  D.rot++;
-  dEnter(pick.sym,q,pick.b);
-}
-async function dEnter(sym,q,barrier){
-  const d=D,c=d.cfg; d.busy=true; d.last=Date.now();
-  const key=c.side+'_'+barrier;
-  try{
-    const pr=(await ask({proposal:1,amount:c.stake,basis:'stake',contract_type:c.side==='over'?'DIGITOVER':'DIGITUNDER',currency:d.cur,
-      underlying_symbol:sym,barrier:String(barrier),duration:c.dur,duration_unit:'t'})).proposal;
-    const askP=+pr.ask_price, pay=+pr.payout, spot=+pr.spot||q;
-    const mult=askP>0&&pay>0?pay/askP:baseMult(c.side,barrier);
-    const st=d.m[sym]; if(askP>0&&pay>0&&st)st.px[key]={mult:mult,payout:pay,ask:askP};
-    const p=winProb(c.side,barrier);
-    $('cost').textContent=sym+' · '+(c.side==='over'?'Over ':'Under ')+barrier+' · '+c.dur+' tick'+(c.dur>1?'s':'')+' · stake '+fm(askP)+' → payout '+fm(pay)+' ('+fmx(mult)+'×) · break-even '+(100/mult).toFixed(1)+'% vs true '+(100*p).toFixed(0)+'% (house edge '+((1-mult*p)*100).toFixed(1)+'%)';
-    if(!(pay>askP)){d.run=false;halt();say('Payout does not cover the stake. Stopped.');return}
-    if(D!==d||!d.run)return;
-    const b=(await ask({buy:pr.id,price:askP})).buy;
-    d.fails=0; d.staked=+(d.staked+c.stake).toFixed(2);
-    d.open.set(b.contract_id,{sym:sym,side:c.side,barrier:barrier,stake:c.stake,profit:0,mult:mult,payout:pay,entry:spot,spot:spot});
-    await ask({proposal_open_contract:1,contract_id:b.contract_id,subscribe:1});
-  }catch(err){
-    if(D!==d)return;
-    /* a 1-tick quote can expire during a slow round trip — retry on the next tick instead of counting a strike */
-    if(/expir/i.test(err.message)){ say('Quote expired before buy — retrying on the next tick.'); return; }
-    say('Order problem: '+err.message);
-    if(++d.fails>=3||/did not reply/.test(err.message)){d.run=false;halt();say('Stopped: '+err.message+'. Check your Deriv account.')}
-  }finally{d.busy=false}
-}
-function dRender(){
-  if(!D)return;
-  const fl=dFloat(),n=D.wins+D.losses,net=D.pnl;
-  const vs=(D.view&&D.m[D.view])?D.view:(D.uni[0]||D.cfg.sym), st=D.m[vs]||{digits:[],quote:null,lastDigit:null,px:{}};
-  $('float').textContent=fm(fl)+' '+D.cur; col($('float'),fl);
-  $('bal').textContent=fm(D.bal); $('eq').textContent=fm(D.pnl+fl);
-  $('quote').textContent=st.quote!=null&&st.lastDigit!=null?vs+' '+fmtPrice(st.quote)+' · digit '+st.lastDigit:'--';
-  $('n').textContent=n; $('wl').textContent=D.wins+' / '+D.losses;
-  $('wr').textContent=n?(100*D.wins/n).toFixed(1)+'%':'--';
-  $('net').textContent=fm(net); col($('net'),net); $('dd').textContent=fm(D.dd); $('sp').textContent=fm(D.staked);
-  $('skip').textContent=D.skip;
-  $('open').innerHTML=[...D.open.values()].map(p=>`<div class="row"><span>${(p.sym?p.sym+' ':'')+(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">stake ${fm(p.stake)} · ${fmx(p.mult)}×</span></span><b class="${p.profit>0?'pos':p.profit<0?'neg':''}">${fm(p.profit)}</b></div>`).join('')||'<div class="mu">None</div>';
-  $('log').innerHTML=D.hist.slice(0,100).map(p=>`<div class="row"><span>${(p.sym?p.sym+' ':'')+(p.side==='over'?'OVER ':'UNDER ')+p.barrier} <span class="mu">${fmx(p.mult)}×</span></span><b class="${p.profit>0?'pos':'neg'}">${fm(p.profit)}</b></div>`).join('');
-  renderDigits(st.digits,D.cfg.side,D.cfg.targets,D.cfg.statN);
-  renderTargets(D.cfg.side,D.cfg.targets,st.digits,st.px,D.cfg.statN);
-  renderGate(D.lastPick,D.cfg,st.digits);
-  renderScan(D.cfg,D.m,D.rot,D.lastPick);
-}
-function modeChange(){
-  if(D&&D.open.size){$('mode').value=D.mode;return say('Close open Deriv trades before changing mode')}
-  dDrop(); reset();
-  const m=$('mode').value;
-  $('tag').textContent=m==='paper'?'PAPER: simulated on Deriv public ticks and live payout quotes — no orders are sent. To log in to your account, choose DEMO or LIVE in Mode.':m==='demo'?'DEMO: Over/Under orders go to your Deriv demo account. Enter your App ID and API token at the top, then press Start.':'LIVE: REAL MONEY Over/Under orders go to your Deriv account. Enter your App ID and API token at the top, then press Start.';
-  ['src','start'].forEach(id=>$(id).parentElement.style.display=m==='paper'?'':'none');
-  $('sp').previousElementSibling.textContent='Staked';
-  $('eq').previousElementSibling.textContent=m==='paper'?'Equity':'Session P/L';
-  if(m!=='paper'){$('bal').textContent='--';$('eq').textContent='0.00';}
 }
 
-$('go').onclick=()=>{
-  if(isD()){
-    if(running){running=false;if(D)D.run=false;setLocked(false);$('go').textContent='Start';say('No new trades. Open ones settle on their own.');return}
-    running=true;$('go').textContent='Stop';dStart();return;
-  }
-  if(running){stop();return}
-  if(S.start!==num('start')||(S.start-S.bal>=num('lim')&&num('lim')>0)||S.done)S=fresh();
-  start(); render();
+$('scan').onclick = async () => {
+  if (busyNow) return;
+  if (!$('pw').value) { log('Enter the app password first'); return; }
+  setBusy(true);
+  try { await doScanAll(); }
+  catch (e) { log('scan failed: ' + e.message); $('scanInfo').textContent = 'Scan failed: ' + e.message; renderScan(); }
+  finally { setBusy(false); }
 };
-$('reset').onclick=()=>{
-  if(!isD())return reset();
-  if(D&&D.open.size)return say('Close open trades before reset');
-  modeChange();
-};
-$('closeAll').onclick=()=>{if(D){D.run=false;halt();dCloseAll()}};
-const LG_KEY='deriv_ou_login_v1';
-try{ const lg=JSON.parse(localStorage.getItem(LG_KEY)||'null'); if(lg){ $('app').value=lg.app||''; $('pat').value=lg.pat||''; } }catch(_){}
-['app','pat'].forEach(id=>{
-  $(id).oninput=()=>{ try{ localStorage.setItem(LG_KEY,JSON.stringify({app:$('app').value||'',pat:$('pat').value||''})); }catch(_){} };
-});
-$('mode').onchange=modeChange;
-['side','targets','pick','statN','minEdge','stake','scan'].forEach(id=>$(id).oninput=()=>{if(!running&&!isD()){cfg=readCfg();render()}});
-$('src').onchange=reset;
-modeChange();
+$('auto').onclick = () => autoTrade();
+
+async function run(action, extra = {}) {
+  setBusy(true);
+  try {
+    const j = await api(action, extra, $('pw').value);
+    if (j.operation_id) $('op').value = j.operation_id;
+    log(action + ': ' + JSON.stringify(j));
+  } catch (e) { log(action + ' failed: ' + e.message); }
+  finally { setBusy(false); }
+}
+const open = side => run('open', { side, instrument: $('sym').value.trim(), volume: $('vol').value, sl: $('sl').value, tp: $('tp').value });
+$('buy').onclick = () => open('buy');
+$('sell').onclick = () => open('sell');
+$('account').onclick = () => run('account');
+$('positions').onclick = () => run('positions');
+$('close').onclick = () => run('close', { positionId: $('pos').value.trim() });
+$('status').onclick = () => run('status', { operationId: $('op').value.trim() });
 </script>
 </body>
 </html>
