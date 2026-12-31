@@ -61,7 +61,9 @@ async function signedFetch({ base, method, path, body, apiKey, privateKey, idem 
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = data.error_message || data.message || `HTTP ${res.status}`;
-    const err = new Error(data.code ? `${msg} (${data.code})` : msg);
+    // Name the failing request (account number masked) so errors can be traced.
+    const where = `${method} ${new URL(base).host}${path.split('?')[0].replace(/accounts\/[^/]+/, 'accounts/***')}`;
+    const err = new Error(`${data.code ? `${msg} (${data.code})` : msg} on ${where}`);
     err.status = res.status;
     err.code = data.code;
     err.apiMessage = msg;
@@ -459,6 +461,7 @@ export default async function handler(req, res) {
       const disc = await signedFetch({
         base: toUrl(gateway), method: 'GET', path: `/v1/trading/access-point?account_id=${account}`, apiKey, privateKey,
       });
+      if (!disc.access_point) throw new Error('Discovery returned no access_point');
       base = toUrl(disc.access_point);
       if (!/^https:\/\//.test(base)) throw new Error('Discovery response has no valid https access point');
       apCache.set(cacheKey, { base, exp: Date.now() + AP_TTL_MS });
