@@ -58,17 +58,43 @@ async function signedFetch({ base, method, path, body, apiKey, privateKey, idem 
     redirect: 'error',
     signal: AbortSignal.timeout(15000),
   });
-  const data = await res.json().catch(() => ({}));
+  const rawText = await res.text().catch(() => '');
+  let data = {};
+  try { data = rawText ? JSON.parse(rawText) : {}; } catch { data = {}; }
   if (!res.ok) {
-    const msg = data.error_message || data.message || `HTTP ${res.status}`;
-    const err = new Error(data.code ? `${msg} (${data.code})` : msg);
+    // Keep the broker's own words, HTTP status and failing endpoint so auth problems explain themselves.
+    const shortPath = String(path).split('?')[0];
+    const code = data && data.code !== undefined && data.code !== null && data.code !== '' ? data.code : null;
+    const jsonMsg = data && (data.error_message || data.message) ? String(data.error_message || data.message) : '';
+    const desc = data && data.description ? String(data.description) : '';
+    const head = jsonMsg ? (code !== null ? `${jsonMsg} (${code})` : jsonMsg) : `HTTP ${res.status}`;
+    const tail = jsonMsg ? ` [HTTP ${res.status}]` : (/^\s*</.test(rawText) ? ' [non-JSON response body]' : '');
+    const err = new Error(`${head} @ ${method} ${shortPath}${tail}${desc ? ': ' + desc : ''}`);
     err.status = res.status;
-    err.code = data.code;
-    err.apiMessage = msg;
+    err.code = code;
+    err.apiMessage = jsonMsg || `HTTP ${res.status}`;
+    err.apiDescription = desc;
+    err.path = shortPath;
     throw err;
   }
   return data;
 }
+
+// Shape-only classifiers for the diagnostics in action "check": they never reveal a key's value.
+function keyKind(s) {
+  if (/^exnsk-/i.test(s)) return 'exnsk-identifier';
+  if (/^[0-9a-f]{128}$/i.test(s)) return '128-hex';
+  if (/^[0-9a-f]{64}$/i.test(s)) return '64-hex';
+  if (/^-----BEGIN/.test(s)) return 'pem';
+  return 'other';
+}
+function secretKind(s) {
+  if (/^-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(s)) return 'pem';
+  if (/^[0-9a-f]{128}$/i.test(s)) return '128-hex';
+  if (/^[0-9a-f]{64}$/i.test(s)) return '64-hex';
+  return 'other';
+}
+const hostOf = (u) => { const m = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/i.exec(String(u || '')); return m ? m[1] : ''; };
 
 const toUrl = (h) => (/^https?:\/\//.test(h) ? h : 'https://' + h).replace(/\/+$/, '');
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -398,18 +424,17 @@ const apCache = new Map();
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
 
-  const {
-    EXN_API_KEY: apiKey,
-    EXN_PRIVATE_KEY: secret,
-    EXN_ACCOUNT_ID: accountId,
-    EXN_DISCOVERY_BASE_URL: gateway,
-    APP_PASSWORD: password,
-    MAX_VOLUME = '0.01',
-  } = process.env;
+  const envStr = (k) => String(process.env[k] == null ? '' : process.env[k]);
+  const rawApiKey = envStr('EXN_API_KEY'), rawSecret = envStr('EXN_PRIVATE_KEY');
+  const rawAccount = envStr('EXN_ACCOUNT_ID'), rawGateway = envStr('EXN_DISCOVERY_BASE_URL');
+  // Dashboard pastes often carry a trailing space or newline; trim everything except the password.
+  const apiKey = rawApiKey.trim(), secret = rawSecret.trim(), accountId = rawAccount.trim(), gateway = rawGateway.trim();
+  const password = envStr('APP_PASSWORD');
+  const MAX_VOLUME = process.env.MAX_VOLUME || '0.01';
 
-  if (!apiKey || !secret || !accountId || !gateway || !password) {
-    return res.status(500).json({ error: 'Missing environment variable' });
-  }
+  const missing = [['EXN_API_KEY', apiKey], ['EXN_PRIVATE_KEY', secret], ['EXN_ACCOUNT_ID', accountId], ['EXN_DISCOVERY_BASE_URL', gateway], ['APP_PASSWORD', password]]
+    .filter((p) => !p[1]).map((p) => p[0]);
+  if (missing.length) return res.status(500).json({ error: `Missing environment variable: ${missing.join(', ')}` });
   if (!crypto.timingSafeEqual(sha256(String(req.headers['x-app-password'] || '')), sha256(password))) {
     return res.status(401).json({ error: 'Wrong password' });
   }
@@ -418,7 +443,7 @@ export default async function handler(req, res) {
   try {
     privateKey = loadKey(secret);
   } catch {
-    return res.status(500).json({ error: 'Invalid private key format' });
+    return res.status(500).json({ error: `Invalid private key format (EXN_PRIVATE_KEY is ${secretKind(secret)}, ${secret.length} characters)` });
   }
 
   let body = req.body;
@@ -433,7 +458,7 @@ export default async function handler(req, res) {
 
   try {
     const bad = (msg) => res.status(400).json({ error: msg });
-    if (!['account', 'positions', 'status', 'open', 'close', 'scan', 'auto'].includes(action)) return bad('Unknown action');
+    if (!['account', 'positions', 'status', 'open', 'close', 'scan', 'auto', 'check'].includes(action)) return bad('Unknown action');
     if (action === 'status' && !safeId(operationId)) return bad('Bad operation ID');
     if (action === 'close' && !safeId(positionId)) return bad('Bad position ID');
     if (['open', 'auto', 'scan'].includes(action) && instrument != null && instrument !== '' && !safeInstrument(instrument)) return bad('Bad instrument');
@@ -447,6 +472,56 @@ export default async function handler(req, res) {
     }
     if (action === 'auto' && !(Number(volume) > 0 && Number(volume) <= maxVolume)) {
       return bad(`Volume must be above 0 and at most ${MAX_VOLUME}`);
+    }
+
+    if (action === 'check') {
+      // Read-only self-test: reports the shape of the stored settings (never their values) and what Exness answers.
+      const env = {
+        api_key_kind: keyKind(apiKey),
+        api_key_length: apiKey.length,
+        api_key_had_spaces: rawApiKey !== apiKey,
+        api_key_equals_private_key: apiKey === secret || (secret.length === 128 && apiKey === secret.slice(0, 64)),
+        private_key_kind: secretKind(secret),
+        private_key_had_spaces: rawSecret !== secret,
+        account_id_digits: /^\d+$/.test(accountId),
+        account_id_length: accountId.length,
+        discovery_base_url: toUrl(gateway),
+      };
+      const hints = [];
+      if (env.api_key_equals_private_key) hints.push('EXN_API_KEY holds the same value as EXN_PRIVATE_KEY. It must be the API key identifier (starts with exnsk-) shown in API Management, not the signing key.');
+      else if (env.api_key_kind !== 'exnsk-identifier') hints.push('EXN_API_KEY does not look like an API key identifier (expected something starting with exnsk-). Copy the identifier shown when the key was created, not the key name or the private key.');
+      if (env.api_key_had_spaces) hints.push('EXN_API_KEY had leading/trailing whitespace; it is trimmed automatically now.');
+      if (env.private_key_had_spaces) hints.push('EXN_PRIVATE_KEY had leading/trailing whitespace; it is trimmed automatically now.');
+      if (!env.account_id_digits) hints.push('EXN_ACCOUNT_ID should be the numeric trading account number.');
+
+      const out = { ok: false, env, hints, discovery: { ok: false }, account: { ok: false }, error: '' };
+      const failInfo = (e) => ({ ok: false, status: e.status ?? null, code: e.code ?? null, message: e.apiMessage || e.message, description: e.apiDescription || '' });
+      let ap = '';
+      try {
+        const disc = await signedFetch({ base: toUrl(gateway), method: 'GET', path: `/v1/trading/access-point?account_id=${account}`, apiKey, privateKey });
+        ap = toUrl(disc.access_point || '');
+        if (!/^https:\/\//.test(ap)) throw new Error('Discovery response has no valid https access point');
+        out.discovery = { ok: true, host: hostOf(ap) };
+      } catch (e) {
+        out.discovery = failInfo(e);
+        out.error = e.message;
+        if (e.code === 1000) hints.push('Exness says the API key is unknown, expired or mismatched: in API Management check the key exists and has not expired, that EXN_API_KEY is its identifier, and that EXN_PRIVATE_KEY is the signing key issued with that same key. If unsure, create a new key (Trading: Full access, one account; leave allowed IPs empty) and update both EXN_API_KEY and EXN_PRIVATE_KEY together.');
+      }
+      if (ap) {
+        try {
+          const a = await signedFetch({ base: ap, method: 'GET', path: `/v1/configuration/accounts/${account}/account`, apiKey, privateKey });
+          const st = (a && a.settings) || {};
+          out.account = { ok: true, account_id: a.account_id, is_demo: !!a.is_demo, currency: st.currency || null, trade_mode: st.trade_mode || 'unknown', account_status: st.account_status || 'unknown' };
+          out.ok = true;
+        } catch (e) {
+          out.account = failInfo(e);
+          out.error = e.message;
+          if (e.code === 1000) hints.push('Exness rejected the API key on the account endpoint too; see the hint above.');
+          if (e.code === 1002) hints.push('Exness refused this key for the account: check the key has Trading Full access for this account and that allowed IPs (if set) do not block Vercel.');
+          if (e.code === 2000) hints.push('Exness does not find EXN_ACCOUNT_ID for this key: use the trading account number the key was created for.');
+        }
+      }
+      return res.json(out);
     }
 
     // Access point is resolved server-side so the browser can never redirect signed requests. Cached because discovery is rate limited.
@@ -564,4 +639,5 @@ export default async function handler(req, res) {
 export const __test = {
   signHeaders, loadKey, sessionOpen, parseSessionBound, normalizeCandles, apCache,
   analyzeInstrument, alignVolume, orderInstruments, parseList, readLimits, scanOpts, rankRows, fetchCandles, toUrl, TF_SEC,
+  keyKind, secretKind, hostOf,
 };
